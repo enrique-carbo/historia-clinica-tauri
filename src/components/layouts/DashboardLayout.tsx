@@ -23,7 +23,7 @@ interface DashboardLayoutProps {
 export function DashboardLayout({ children }: DashboardLayoutProps) {
   const { activeUser: user, lockVault } = useAuthStore();
   const { openDrawer } = useNavigationStore();
-  const { isSeedConfigured, setSeedConfigured } = useSeedStore();
+  const { isSeedConfigured, setSeedConfigured, resetSeedStatus } = useSeedStore();
   const [showSeedSetup, setShowSeedSetup] = useState(false);
   const [logoutError, setLogoutError] = useState<string | null>(null);
 
@@ -58,12 +58,17 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
       // El estado de respaldos es del admin logueado: no debe sobrevivir
       // al cierre de sesión.
       useBackupStore.setState({ status: null, isLoading: false });
+
+      // La seed se revalida contra el backend al próximo login.
+      resetSeedStatus();
     } catch (err) {
       setLogoutError(formatError(err));
     }
   };
 
   if (!user) return null;
+
+  const isAdmin = user.role === "administrador";
 
   // Mostrar SeedPhraseSetup como modal
   if (showSeedSetup) {
@@ -103,8 +108,8 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
         </div>
 
         <div className="text-right flex items-center gap-2 sm:gap-4">
-          {/* Indicador de seed no configurada */}
-          {!isSeedConfigured && (
+          {/* Indicador de seed no configurada (solo el administrador la configura) */}
+          {isAdmin && !isSeedConfigured && (
             <button
               onClick={() => setShowSeedSetup(true)}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-warning-tint border border-warning-border text-warning-text rounded text-xs hover:border-warning-text transition-colors cursor-pointer"

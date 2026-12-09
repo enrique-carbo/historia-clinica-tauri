@@ -61,6 +61,8 @@ const MESSAGES: Record<string, string | ((params: Params) => string)> = {
   ERR_SIGNING_KEY_MISSING:
     "No hay llave de firma en memoria. ¿La bóveda está cerrada?",
   ERR_SEED_EMPTY: "Ingresá la frase semilla.",
+  ERR_SEED_ALREADY_CONFIGURED:
+    "La frase semilla ya está configurada. Para cambiarla, rotala desde el panel del administrador.",
   ERR_SEED_NOT_CONFIGURED:
     "Esta instalación no tiene una frase semilla configurada. Recuperá con un respaldo o con una contraseña válida.",
   ERR_SEED_INVALID: "Frase semilla incorrecta.",

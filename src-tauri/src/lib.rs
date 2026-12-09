@@ -83,6 +83,7 @@ pub fn run() {
             commands::save_text_file,
             commands::generate_seed,
             commands::verify_seed,
+            commands::seed_status,
             commands::create_backup,
             commands::backup_status,
             commands::validate_backup,

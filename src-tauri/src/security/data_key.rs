@@ -100,6 +100,8 @@ pub fn save_user_wrap(
 }
 
 /// Guarda el wrap master (bootstrap/recovery con seed, escrita en papel).
+/// También escribe `seed_meta.json` (best-effort): la frase sigue siendo
+/// recuperable aunque la metadata no se pueda persistir.
 pub fn save_master_wrap(
     app_dir: &Path,
     data_key: &[u8; 32],
@@ -108,7 +110,22 @@ pub fn save_master_wrap(
     let seed_key = seed::derive_key_from_seed(seed_phrase)?;
     let blob = wrap_key(data_key, &seed_key)?;
     fs_guard::write_private(&master_wrap_path(app_dir), &blob)
-        .map_err(|e| format!("Error guardando wrap master: {}", e))
+        .map_err(|e| format!("Error guardando wrap master: {}", e))?;
+
+    let meta = seed::SeedMeta::from_phrase(seed_phrase);
+    if let Err(e) = seed::save_seed_meta(app_dir, &meta) {
+        eprintln!(
+            "⚠️ [DataKey] No se pudo guardar {}: {}",
+            seed::SEED_META_FILENAME,
+            e
+        );
+    }
+    Ok(())
+}
+
+/// `true` si la instalación ya tiene un master wrap configurado.
+pub fn master_wrap_exists(app_dir: &Path) -> bool {
+    master_wrap_path(app_dir).exists()
 }
 
 /// Migra el legacy `.data_key` en hex plano a un wrap seguro.
@@ -372,6 +389,12 @@ mod tests {
 
         save_master_wrap(dir.path(), &dk, phrase).unwrap();
         assert!(dir.path().join(".data_key.master").exists());
+        assert!(master_wrap_exists(dir.path()));
+
+        // Metadata descriptiva: cantidad de palabras y formato.
+        let meta = seed::load_seed_meta(dir.path()).expect("seed_meta.json");
+        assert_eq!(meta.word_count, 6);
+        assert_eq!(meta.format, "fichio-6");
 
         let seed_key = seed::derive_key_from_seed(phrase).unwrap();
         let blob = std::fs::read(dir.path().join(".data_key.master")).unwrap();

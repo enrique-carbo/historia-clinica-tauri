@@ -1,5 +1,7 @@
+use crate::security::fs_guard;
 use argon2::Argon2;
 use rand::seq::SliceRandom;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use zeroize::Zeroizing;
 
@@ -330,6 +332,54 @@ static SEED_PHRASE: Mutex<Option<Zeroizing<String>>> = Mutex::new(None);
 /// Número de palabras en la mnemonic
 pub const SEED_WORD_COUNT: usize = 6;
 
+/// Metadata no sensible de la frase configurada (cantidad de palabras,
+/// formato y fecha). Vive junto a `.data_key.master` y viaja en los
+/// respaldos: permite que la UI muestre el estado real sin adivinar por
+/// `localStorage`. No contiene ninguna palabra de la frase.
+pub const SEED_META_FILENAME: &str = "seed_meta.json";
+
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
+pub struct SeedMeta {
+    pub word_count: u32,
+    pub format: String,
+    pub created_at: String,
+}
+
+impl SeedMeta {
+    pub fn from_phrase(phrase: &str) -> Self {
+        let word_count = phrase.split_whitespace().count() as u32;
+        let format = match word_count {
+            6 => "fichio-6",
+            12 => "fichio-12",
+            _ => "unknown",
+        }
+        .to_string();
+        Self {
+            word_count,
+            format,
+            created_at: chrono::Utc::now().to_rfc3339(),
+        }
+    }
+}
+
+pub fn seed_meta_path(app_dir: &Path) -> PathBuf {
+    app_dir.join(SEED_META_FILENAME)
+}
+
+/// Escribe `seed_meta.json` con permisos privados. Best-effort en el
+/// caller: la metadata es descriptiva, no un requisito para recuperar.
+pub fn save_seed_meta(app_dir: &Path, meta: &SeedMeta) -> Result<(), String> {
+    let bytes = serde_json::to_vec_pretty(meta)
+        .map_err(|e| format!("Error serializando metadata de la seed: {}", e))?;
+    fs_guard::write_private(&seed_meta_path(app_dir), &bytes)
+}
+
+pub fn load_seed_meta(app_dir: &Path) -> Option<SeedMeta> {
+    let path = seed_meta_path(app_dir);
+    let bytes = std::fs::read(path).ok()?;
+    serde_json::from_slice(&bytes).ok()
+}
+
 /// Genera una mnemonic aleatoria de 6 palabras
 pub fn generate_mnemonic() -> Result<String, String> {
     let mut rng = rand::thread_rng();
@@ -364,7 +414,10 @@ pub fn derive_key_from_seed(phrase: &str) -> Result<Zeroizing<[u8; 32]>, String>
     Ok(key)
 }
 
-/// Verifica si una frase semilla coincide con la generada
+/// Verifica si una frase semilla coincide con la generada.
+///
+/// Comparación en tiempo constante sobre los bytes normalizados: la frase
+/// es un secreto de recuperación y no debe filtrarse por timing.
 pub fn verify_seed_phrase(phrase: &str) -> Result<bool, String> {
     let stored = SEED_PHRASE
         .lock()
@@ -376,7 +429,27 @@ pub fn verify_seed_phrase(phrase: &str) -> Result<bool, String> {
     let normalized_input = normalize_seed_phrase(phrase);
     let normalized_stored = normalize_seed_phrase(stored_phrase);
 
-    Ok(normalized_input == normalized_stored)
+    Ok(ct_eq(normalized_input.as_bytes(), normalized_stored.as_bytes()))
+}
+
+/// Borra la frase de la RAM al terminar el flujo de setup/rotación.
+pub fn clear_seed_phrase() -> Result<(), String> {
+    let mut stored = SEED_PHRASE
+        .lock()
+        .map_err(|_| "Lock poisoned".to_string())?;
+    *stored = None;
+    Ok(())
+}
+
+fn ct_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (x, y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
 }
 
 /// Normaliza una frase semilla (minúsculas, espacios múltiples → uno solo)
@@ -503,5 +576,39 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn test_seed_meta_from_phrase() {
+        let meta = SeedMeta::from_phrase("abaco abrir acero acida actas acuna");
+        assert_eq!(meta.word_count, 6);
+        assert_eq!(meta.format, "fichio-6");
+        assert!(!meta.created_at.is_empty());
+
+        let unknown = SeedMeta::from_phrase("una dos tres");
+        assert_eq!(unknown.word_count, 3);
+        assert_eq!(unknown.format, "unknown");
+    }
+
+    #[test]
+    fn test_save_and_load_seed_meta() {
+        use tempfile::TempDir;
+
+        let dir = TempDir::new().unwrap();
+        let meta = SeedMeta {
+            word_count: 6,
+            format: "fichio-6".to_string(),
+            created_at: "2026-01-01T00:00:00+00:00".to_string(),
+        };
+        save_seed_meta(dir.path(), &meta).unwrap();
+        assert!(dir.path().join(SEED_META_FILENAME).exists());
+        assert_eq!(load_seed_meta(dir.path()), Some(meta));
+    }
+
+    #[test]
+    fn test_ct_eq() {
+        assert!(ct_eq(b"abcdef", b"abcdef"));
+        assert!(!ct_eq(b"abcdef", b"abcdeg"));
+        assert!(!ct_eq(b"abc", b"abcd"));
     }
 }

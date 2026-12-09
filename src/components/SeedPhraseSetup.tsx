@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { formatError } from "../utils/errors";
+import { useSeedStore } from "../stores/useSeedStore";
 import { Alert } from "./ui/Alert";
 
 interface SeedPhraseSetupProps {
@@ -15,6 +16,7 @@ export function SeedPhraseSetup({ onComplete }: SeedPhraseSetupProps) {
   const [verifyInput, setVerifyInput] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  const refreshSeedStatus = useSeedStore((s) => s.refreshSeedStatus);
 
   const handleGenerate = async () => {
     setIsLoading(true);
@@ -38,6 +40,8 @@ export function SeedPhraseSetup({ onComplete }: SeedPhraseSetupProps) {
       if (isValid) {
         // Persistir master wrap (.data_key.master) con la seed-derived key
         await invoke("setup_seed_master_wrap", { phrase: verifyInput.trim() });
+        // Refrescar el estado real desde el backend (word_count/formato).
+        await refreshSeedStatus();
         // Referencia liberada tras usarse (no garantía de borrado en V8 — ver README)
         setVerifyInput("");
         setStep("success");

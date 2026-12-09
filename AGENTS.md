@@ -9,15 +9,15 @@ El "porqué" del diseño vive en `README.md` y `docs/` — acá va lo operativo.
 
 ```bash
 cd src-tauri
-cargo test                    # baseline: 216 tests, 0 fallas
+cargo test                    # baseline: 225 tests, 0 fallas
 cargo clippy --all-targets    # baseline: 3 warnings, 0 errores
 cd .. && npx tsc --noEmit     # baseline: sin errores
-pnpm test                     # baseline: 144 tests, 0 fallas (vitest; Node >= 22.12)
+pnpm test                     # baseline: 148 tests, 0 fallas (vitest; Node >= 22.12)
 pnpm version:check            # tauri.conf.json = package.json = Cargo.toml
 ```
 
 - Perfiles Med/Vet: verificar también `FICHIO_PROFILE=vet cargo test`
-  (mismo baseline 216) — build.rs copia el schema del perfil a OUT_DIR;
+  (mismo baseline 225) — build.rs copia el schema del perfil a OUT_DIR;
   `pnpm build` / `pnpm build:vet:frontend` compilan cada lado del frontend.
 
 - Los 3 warnings de clippy son `too_many_arguments` aceptados en
@@ -138,6 +138,13 @@ pnpm version:check            # tauri.conf.json = package.json = Cargo.toml
   (el bootstrap del tema vive en `public/theme-bootstrap.js`). Al tocar el
   webview, probar el preview de solicitud (`srcdoc`), la impresión y el
   export con la consola de DevTools abierta.
+- **Frase semilla**: el estado es de la instalación y se lee del backend
+  (`seed_status`, que mira `.data_key.master`), no de `localStorage`.
+  `generate_seed`/`verify_seed`/`setup_seed_master_wrap` son admin-only.
+  El setup inicial **no sobrescribe** un master wrap existente: para
+  cambiarla se usa `admin_rotate_seed`. `seed_meta.json` (word count/formato,
+  sin secretos) viaja en los respaldos y está en `is_backup_candidate`; si
+  agregás otro archivo junto al master wrap, actualizá esa lista.
 - **Errores de commands**: todo `#[tauri::command]` devuelve
   `Result<_, CommandError>` (`src-tauri/src/error.rs`): el texto para el
   usuario **no viaja desde Rust**, viaja un código estable

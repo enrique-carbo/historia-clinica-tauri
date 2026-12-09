@@ -3,6 +3,7 @@ import { CloseButton } from "../ui/CloseButton";
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { formatError } from "../../utils/errors";
+import { useSeedStore } from "../../stores/useSeedStore";
 import { Button } from "../ui/Button";
 import { Alert } from "../ui/Alert";
 import { Input } from "../ui/Input";
@@ -15,6 +16,7 @@ export function AdminSeedPanel() {
   const [confirmInput, setConfirmInput] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const refreshSeedStatus = useSeedStore((s) => s.refreshSeedStatus);
 
   const handleGenerate = async () => {
     setError(null);
@@ -44,6 +46,7 @@ export function AdminSeedPanel() {
         return;
       }
       await invoke("admin_rotate_seed", { phrase: confirmInput.trim() });
+      await refreshSeedStatus();
       // Referencia liberada tras usarse (no garantía de borrado en V8 — ver README)
       setConfirmInput("");
       setPhase("done");

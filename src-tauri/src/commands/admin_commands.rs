@@ -5,7 +5,7 @@ use crate::error::{
     ERR_SELF_DEACTIVATE, ERR_STAFF_REQUIRED, ERR_STORAGE_PATH, ERR_USERNAME_EMPTY,
     ERR_USERNAME_TAKEN, ERR_USER_NOT_FOUND, ERR_VAULT_LOCKED,
 };
-use crate::security::{auth, data_key, vault};
+use crate::security::{auth, data_key, seed, vault};
 use crate::types::{DbState, DataKey, SessionState, SessionUser};
 use tauri::{Manager, State};
 use uuid::Uuid;
@@ -488,6 +488,7 @@ pub fn admin_rotate_seed(
 
     // Sobrescribe .data_key.master → la frase vieja deja de abrir el vault.
     data_key::save_master_wrap(&app_dir, &data_key, phrase.trim())?;
+    seed::clear_seed_phrase()?;
 
     with_conn(&db_state, |conn| {
         Ok(record_audit(

@@ -31,6 +31,12 @@ describe("formatError", () => {
     );
   });
 
+  it("explica que la seed ya está configurada", () => {
+    expect(formatError({ code: "ERR_SEED_ALREADY_CONFIGURED" })).toContain(
+      "ya está configurada",
+    );
+  });
+
   it("interpola los parámetros del backend", () => {
     expect(
       formatError({ code: "ERR_PASSWORD_TOO_SHORT", params: { min: "10" } }),

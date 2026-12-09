@@ -12,7 +12,12 @@ import { useSeedStore } from "./stores/useSeedStore";
 
 export default function App() {
   const { activeUser, isVaultUnlocked, lockVault } = useAuthStore();
-  const { isSeedConfigured, setSeedConfigured } = useSeedStore();
+  const {
+    isSeedConfigured,
+    seedStatusLoaded,
+    refreshSeedStatus,
+    setSeedConfigured,
+  } = useSeedStore();
 
   // Sincronizar vault con Rust al iniciar
   useEffect(() => {
@@ -27,13 +32,32 @@ export default function App() {
       });
   }, [isVaultUnlocked, lockVault]);
 
+  // El estado de la seed es de la instalación: se consulta al backend cada
+  // vez que hay una sesión desbloqueada (nunca desde localStorage).
+  useEffect(() => {
+    if (activeUser && isVaultUnlocked) {
+      void refreshSeedStatus();
+    }
+  }, [activeUser, isVaultUnlocked, refreshSeedStatus]);
+
   // 1. Si no hay usuario o vault bloqueado → AuthBox
   if (!activeUser || !isVaultUnlocked) {
     return <AuthBox />;
   }
 
-  // 2. Si vault desbloqueado pero seed no configurada → SeedPhraseSetup
-  if (!isSeedConfigured) {
+  const isAdmin = activeUser.role === "administrador";
+
+  // 2. Solo el administrador configura la seed. Esperamos el estado real
+  //    para no mostrar el setup a quien ya la tiene configurada.
+  if (isAdmin && !seedStatusLoaded) {
+    return (
+      <div className="w-full max-w-md mx-auto mt-24 bg-surface p-8 rounded-lg border border-border text-center text-text-muted text-sm">
+        Verificando frase semilla…
+      </div>
+    );
+  }
+
+  if (isAdmin && !isSeedConfigured) {
     return <SeedPhraseSetup onComplete={() => setSeedConfigured(true)} />;
   }
 

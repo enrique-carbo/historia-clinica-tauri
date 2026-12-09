@@ -2,6 +2,7 @@ use crate::commands::public_key_at;
 use crate::db::migrations::MIGRATIONS;
 use crate::security::crypto;
 use crate::security::fs_guard;
+use crate::security::seed;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fs;
@@ -100,6 +101,7 @@ fn is_backup_candidate(name: &str) -> bool {
     name == DB_FILENAME
         || is_module_db(name)
         || name.starts_with(".data_key.")
+        || name == seed::SEED_META_FILENAME
         || (name.starts_with("vault_") && (name.ends_with(".bin") || name.ends_with(".salt")))
 }
 
@@ -408,6 +410,11 @@ mod tests {
         fs::write(dir.path().join(".data_key.u1"), b"wrap-user-bytes").unwrap();
         fs::write(dir.path().join("vault_u1.bin"), b"vault-bytes").unwrap();
         fs::write(dir.path().join("vault_u1.salt"), b"vault-salt").unwrap();
+        fs::write(
+            dir.path().join(seed::SEED_META_FILENAME),
+            br#"{"word_count":6,"format":"fichio-6","created_at":"2026-01-01T00:00:00+00:00"}"#,
+        )
+        .unwrap();
         // Archivos que NO deben ir al respaldo
         fs::write(dir.path().join("preferencias.tmp"), b"no respaldar").unwrap();
         (dir, conn)
@@ -446,6 +453,7 @@ mod tests {
         assert!(!names.contains(&".installation_salt"));
         assert!(names.contains(&".data_key.master"));
         assert!(names.contains(&".data_key.u1"));
+        assert!(names.contains(&seed::SEED_META_FILENAME));
         assert!(names.contains(&"vault_u1.bin"));
         assert!(names.contains(&"vault_u1.salt"));
         assert!(!names.contains(&"preferencias.tmp"));
@@ -625,6 +633,7 @@ mod tests {
         );
         assert!(!fresh.path().join(".installation_salt").exists());
         assert!(fresh.path().join("vault_u1.bin").exists());
+        assert!(fresh.path().join(seed::SEED_META_FILENAME).exists());
 
         // El archivo que no estaba en el respaldo no aparece
         assert!(!fresh.path().join("preferencias.tmp").exists());

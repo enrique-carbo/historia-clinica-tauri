@@ -1,7 +1,7 @@
 use crate::error::{
     CommandError, ERR_NO_ACTIVE_ADMIN, ERR_PASSWORD_SAME_AS_CURRENT, ERR_PASSWORD_TOO_SHORT,
-    ERR_REGISTRATION_CLOSED, ERR_SEED_EMPTY, ERR_SEED_INVALID, ERR_SEED_NOT_CONFIGURED,
-    ERR_STORAGE_PATH, ERR_USERNAME_EMPTY, ERR_USERNAME_TAKEN,
+    ERR_REGISTRATION_CLOSED, ERR_SEED_ALREADY_CONFIGURED, ERR_SEED_EMPTY, ERR_SEED_INVALID,
+    ERR_SEED_NOT_CONFIGURED, ERR_STORAGE_PATH, ERR_USERNAME_EMPTY, ERR_USERNAME_TAKEN,
     ERR_USER_DISABLED, ERR_USER_NOT_FOUND, ERR_VAULT_LOCKED, ERR_WRONG_PASSWORD,
 };
 use crate::security::{auth, seed};
@@ -454,6 +454,10 @@ pub fn lock_vault(
     let mut session_guard = session_state.0.lock().map_err(|_| "Lock poisoned")?;
     *session_guard = None;
 
+    // Si quedó una frase generada sin confirmar en el flujo de setup, se
+    // borra al cerrar la bóveda.
+    let _ = seed::clear_seed_phrase();
+
     println!("🔒 [Core] Bóveda bloqueada. Llaves borradas de la RAM.");
     Ok(())
 }
@@ -465,8 +469,12 @@ pub fn lock_vault(
 pub fn setup_seed_master_wrap(
     phrase: Zeroizing<String>,
     app_handle: tauri::AppHandle,
+    session_state: State<'_, SessionState>,
     data_key_state: State<'_, DataKey>,
 ) -> Result<(), CommandError> {
+    // Solo el administrador configura la recuperación de la instalación.
+    super::require_admin(&session_state)?;
+
     let app_dir = app_handle
         .path()
         .app_local_data_dir()
@@ -481,8 +489,29 @@ pub fn setup_seed_master_wrap(
         .cloned()
         .ok_or_else(|| CommandError::new(ERR_VAULT_LOCKED))?;
 
-    data_key::save_master_wrap(&app_dir, &data_key, &phrase)?;
+    setup_seed_master_wrap_core(&app_dir, &phrase, &data_key)?;
     println!("🌱 [Seed] Master wrap creado (.data_key.master)");
+    Ok(())
+}
+
+/// Setup inicial de la seed. No sobrescribe un master wrap existente (para
+/// cambiarla hay que usar la rotación explícita del administrador) y exige
+/// que la frase sea la que se generó y verificó en esta sesión.
+fn setup_seed_master_wrap_core(
+    app_dir: &std::path::Path,
+    phrase: &str,
+    data_key: &[u8; 32],
+) -> Result<(), CommandError> {
+    if data_key::master_wrap_exists(app_dir) {
+        return Err(CommandError::new(ERR_SEED_ALREADY_CONFIGURED));
+    }
+    match seed::verify_seed_phrase(phrase) {
+        Ok(true) => {}
+        _ => return Err(CommandError::new(ERR_SEED_INVALID)),
+    }
+
+    data_key::save_master_wrap(app_dir, data_key, phrase)?;
+    seed::clear_seed_phrase()?;
     Ok(())
 }
 
@@ -1192,6 +1221,29 @@ mod tests {
         // Segundo alta libre → cerrada.
         let err = expect_err(register(&app, "otro", "Password123"));
         assert_eq!(err.code, ERR_REGISTRATION_CLOSED, "err: {}", err);
+    }
+
+    #[test]
+    fn test_setup_seed_master_wrap_refuses_overwrite() {
+        let dir = TempDir::new().unwrap();
+        let dk = [3u8; 32];
+        data_key::save_master_wrap(dir.path(), &dk, "abaco abrir acero acida actas acuna")
+            .unwrap();
+
+        let err = expect_err(setup_seed_master_wrap_core(dir.path(), "otra frase", &dk));
+        assert_eq!(err.code, ERR_SEED_ALREADY_CONFIGURED, "err: {}", err);
+    }
+
+    #[test]
+    fn test_setup_seed_master_wrap_requires_generated_phrase() {
+        let dir = TempDir::new().unwrap();
+        let err = expect_err(setup_seed_master_wrap_core(
+            dir.path(),
+            "frase que no fue generada",
+            &[4u8; 32],
+        ));
+        assert_eq!(err.code, ERR_SEED_INVALID, "err: {}", err);
+        assert!(!data_key::master_wrap_exists(dir.path()));
     }
 
     #[test]
