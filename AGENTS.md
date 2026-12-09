@@ -9,15 +9,15 @@ El "porqué" del diseño vive en `README.md` y `docs/` — acá va lo operativo.
 
 ```bash
 cd src-tauri
-cargo test                    # baseline: 225 tests, 0 fallas
+cargo test                    # baseline: 227 tests, 0 fallas
 cargo clippy --all-targets    # baseline: 3 warnings, 0 errores
 cd .. && npx tsc --noEmit     # baseline: sin errores
-pnpm test                     # baseline: 148 tests, 0 fallas (vitest; Node >= 22.12)
+pnpm test                     # baseline: 158 tests, 0 fallas (vitest; Node >= 22.12)
 pnpm version:check            # tauri.conf.json = package.json = Cargo.toml
 ```
 
 - Perfiles Med/Vet: verificar también `FICHIO_PROFILE=vet cargo test`
-  (mismo baseline 225) — build.rs copia el schema del perfil a OUT_DIR;
+  (mismo baseline 227) — build.rs copia el schema del perfil a OUT_DIR;
   `pnpm build` / `pnpm build:vet:frontend` compilan cada lado del frontend.
 
 - Los 3 warnings de clippy son `too_many_arguments` aceptados en
@@ -145,6 +145,18 @@ pnpm version:check            # tauri.conf.json = package.json = Cargo.toml
   cambiarla se usa `admin_rotate_seed`. `seed_meta.json` (word count/formato,
   sin secretos) viaja en los respaldos y está en `is_backup_candidate`; si
   agregás otro archivo junto al master wrap, actualizá esa lista.
+- **Auto-lock**: `useAutoLock` (frontend) avisa 60 s antes y llama a
+  `forceLockVaultNow`. Default 15 min (5–60, persistido en
+  `fichio-auto-lock`). Las operaciones largas (export, backup, restore,
+  diálogo nativo de guardado) se envuelven en `withAutoLockSuspended`; si
+  agregás un invoke que puede tardar, hacelo también. El cierre manual usa
+  `lockVaultNow` (si el backend falla, no limpia el frontend).
+- **Step-up**: `admin_reset_password`, `admin_rotate_seed` y
+  `restore_backup` exigen `require_step_up` (grant de 2 min que concede
+  `verify_current_password`). La UI usa `StepUpDialog`, pero el gate real
+  está en backend. Se limpia en login, lock, cambio de contraseña y
+  recovery. Acciones críticas nuevas: sumar `step_up_state` +
+  `require_step_up` + `StepUpDialog`.
 - **Errores de commands**: todo `#[tauri::command]` devuelve
   `Result<_, CommandError>` (`src-tauri/src/error.rs`): el texto para el
   usuario **no viaja desde Rust**, viaja un código estable

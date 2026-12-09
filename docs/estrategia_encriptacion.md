@@ -159,6 +159,22 @@ Lo que el modelo Zero-Knowledge protege de verdad es el **disco**: sin la contra
 * **No sirve** si el usuario olvidó la contraseña (el login falla antes de pedir la frase) — para eso existe el reset del administrador o el break-glass.
 * **Estado y administración:** `seed_status` lee `.data_key.master` del disco (nunca `localStorage`) y reporta si la seed está configurada, con `seed_meta.json` (`word_count`, `format`, `created_at`; sin secretos) cuando existe. El setup inicial es **solo admin** y **no sobrescribe** un master wrap existente: el único camino para cambiarla es `admin_rotate_seed` (generar → anotar → re-escribir → confirmar). La frase generada se borra de la RAM al confirmar, al rotar y al cerrar la bóveda (`clear_seed_phrase`). `seed_meta.json` viaja en los respaldos.
 
+### 4.5.1 Step-up y auto-lock
+
+* **Step-up:** las acciones destructivas de custodia (`admin_reset_password`,
+  `admin_rotate_seed`, `restore_backup`) exigen, además del rol, una
+  re-verificación de la contraseña del usuario de la sesión
+  (`verify_current_password`). El backend concede un grant de 2 minutos
+  (`StepUpState`) y lo limpia al iniciar/bloquear sesión, al cambiar la
+  contraseña y en el recovery. La UI muestra `StepUpDialog`, pero el gate
+  real está en Rust: no alcanza con que el frontend lo pida.
+* **Auto-lock:** la bóveda se bloquea por inactividad (default 15 min,
+  configurable 5–60). A los 60 s restantes se muestra un aviso con “Sigo
+  acá”/“Bloquear ahora”; al vencer se ejecuta el mismo cierre que el logout
+  (llaves, sesión y stores del frontend). Las operaciones largas —export,
+  backup, restore y el diálogo nativo de guardado— suspenden el timer
+  (`withAutoLockSuspended`) para no cortar trabajo en curso.
+
 ### 4.6 Custodia: roles y autorización en backend
 
 `login_user` registra la sesión activa en `SessionState` (Rust) y `lock_vault` la limpia. Todo command sensible exige `require_admin()` —rol `administrador`— **del lado de Rust**, nunca confiando en flags del frontend:

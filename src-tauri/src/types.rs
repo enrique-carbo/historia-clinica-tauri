@@ -27,3 +27,8 @@ pub struct SessionUser {
 }
 
 pub struct SessionState(pub Mutex<Option<SessionUser>>);
+
+// Ventana corta de step-up para acciones críticas (reset de contraseña,
+// rotación de seed, restore). Se concede al re-verificar la contraseña del
+// usuario de la sesión y se limpia al iniciar/bloquear sesión.
+pub struct StepUpState(pub Mutex<Option<std::time::Instant>>);

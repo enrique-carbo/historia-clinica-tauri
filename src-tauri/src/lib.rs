@@ -10,7 +10,7 @@ mod modules;
 mod security;
 mod types;
 
-use types::{CryptoState, DataKey, DbState, SessionState, SigningState};
+use types::{CryptoState, DataKey, DbState, SessionState, SigningState, StepUpState};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -22,6 +22,7 @@ pub fn run() {
         .manage(SigningState(Mutex::new(None)))
         .manage(DataKey(Mutex::new(None)))
         .manage(SessionState(Mutex::new(None)))
+        .manage(StepUpState(Mutex::new(None)))
         .setup(|app| {
             let app_data_dir = app
                 .path()
@@ -62,6 +63,7 @@ pub fn run() {
             commands::unlock_vault,
             commands::lock_vault,
             commands::change_password,
+            commands::verify_current_password,
             commands::create_entity,
             commands::find_entity_by_blind_index,
             commands::get_entity,

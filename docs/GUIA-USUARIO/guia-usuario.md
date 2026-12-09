@@ -137,6 +137,9 @@ forma de recuperar los datos.
 - **🌙 / ☀️**: tema oscuro / claro (se esconde en pantallas chicas).
 - **"Usuario: …"** y el botón **"🔒 Cerrar"** (cierra la bóveda: borra las
   claves de la memoria — siempre cerrá al terminar).
+- **"Bloqueo: 15 min"**: elegí a los cuántos minutos de inactividad se
+  bloquea la bóveda (5–60). A los 60 s te avisa; si no respondés, cierra la
+  sesión y borra las llaves.
 
 <!-- CAPTURA: 06-drawer — Menú lateral abierto mostrando los items del rol administrador -->
 
@@ -479,6 +482,10 @@ Fichio Vet es el **mismo producto** con:
    No es un bug: es la misma garantía que los protege.
 7. **Sin antivirus/archivos que bloqueen**: si Windows se queja al instalar,
    es la falta de certificado comercial — ver [§2](#2-instalación).
+8. **Auto-lock y step-up**: la bóveda se bloquea sola por inactividad (te
+   avisa 60 s antes). Resetear la contraseña de otro usuario, rotar la frase
+   semilla o restaurar un respaldo piden tu contraseña otra vez, aunque la
+   sesión esté abierta: es una segunda verificación, no un error.
 
 ---
 

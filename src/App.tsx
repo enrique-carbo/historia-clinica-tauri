@@ -9,6 +9,31 @@ import { SeedPhraseSetup } from "./components/SeedPhraseSetup";
 
 import { useAuthStore } from "./stores/useAuthStore";
 import { useSeedStore } from "./stores/useSeedStore";
+import { useAutoLock } from "./hooks/useAutoLock";
+import { forceLockVaultNow } from "./hooks/useVaultLock";
+import { AutoLockWarning } from "./components/AutoLockWarning";
+
+/** Setup forzado de la seed: también cubierto por el auto-lock. */
+function ForcedSeedSetup({ onComplete }: { onComplete: () => void }) {
+  const autoLock = useAutoLock(true, () => {
+    void forceLockVaultNow();
+  });
+
+  return (
+    <>
+      <SeedPhraseSetup onComplete={onComplete} />
+      {autoLock.warningSeconds !== null && (
+        <AutoLockWarning
+          seconds={autoLock.warningSeconds}
+          onStay={autoLock.stayActive}
+          onLock={() => {
+            void forceLockVaultNow();
+          }}
+        />
+      )}
+    </>
+  );
+}
 
 export default function App() {
   const { activeUser, isVaultUnlocked, lockVault } = useAuthStore();
@@ -58,7 +83,7 @@ export default function App() {
   }
 
   if (isAdmin && !isSeedConfigured) {
-    return <SeedPhraseSetup onComplete={() => setSeedConfigured(true)} />;
+    return <ForcedSeedSetup onComplete={() => setSeedConfigured(true)} />;
   }
 
   // 3. App principal

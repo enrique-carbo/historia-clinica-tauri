@@ -5,6 +5,7 @@
 // sharesheet del sistema (mismo criterio mobile-aware que `revealItemInDir`).
 
 import { invoke } from "@tauri-apps/api/core";
+import { withAutoLockSuspended } from "../stores/useAutoLockStore";
 
 export function printHtml(html: string): boolean {
   if (typeof document === "undefined") return false;
@@ -52,10 +53,12 @@ export async function downloadText(
   mime = "text/markdown;charset=utf-8",
 ): Promise<boolean> {
   try {
-    const path = await invoke<string | null>("save_text_file", {
-      defaultFilename: filename,
-      content,
-    });
+    const path = await withAutoLockSuspended(() =>
+      invoke<string | null>("save_text_file", {
+        defaultFilename: filename,
+        content,
+      }),
+    );
     return path !== null;
   } catch {
     // Sin runtime de Tauri (dev en navegador) o diálogo no disponible:

@@ -69,6 +69,11 @@ el checklist.
      app, abrir DevTools en un build de debug y confirmar que la consola no
      muestra violaciones de CSP; probar preview/impresión de una solicitud
      y un export completo.
+   - **Auto-lock y step-up**: con el bloqueo en 5 min, dejar la app sin
+     actividad → aviso a los 4 min → bloqueo al minuto; confirmar que un
+     export o backup en curso no se corta. Probar reset de contraseña,
+     rotación de seed y restore: con contraseña incorrecta no deben
+     ejecutarse; con la correcta, sí.
 6. **Restore cruzado** (lo único destructivo y lo único que ningún test
    automático cubre de punta a punta): con el build **nuevo** instalado,
    restaurar un respaldo generado por la **release anterior**

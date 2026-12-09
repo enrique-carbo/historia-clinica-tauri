@@ -4,6 +4,7 @@ import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { formatError } from "../../utils/errors";
 import { useSeedStore } from "../../stores/useSeedStore";
+import { StepUpDialog } from "../StepUpDialog";
 import { Button } from "../ui/Button";
 import { Alert } from "../ui/Alert";
 import { Input } from "../ui/Input";
@@ -16,6 +17,7 @@ export function AdminSeedPanel() {
   const [confirmInput, setConfirmInput] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [stepUpOpen, setStepUpOpen] = useState(false);
   const refreshSeedStatus = useSeedStore((s) => s.refreshSeedStatus);
 
   const handleGenerate = async () => {
@@ -45,16 +47,23 @@ export function AdminSeedPanel() {
         setError("La frase no coincide con la generada. Revisá el orden de las palabras.");
         return;
       }
-      await invoke("admin_rotate_seed", { phrase: confirmInput.trim() });
-      await refreshSeedStatus();
-      // Referencia liberada tras usarse (no garantía de borrado en V8 — ver README)
-      setConfirmInput("");
-      setPhase("done");
+      // La rotación es destructiva: se confirma con la contraseña actual
+      // (step-up) antes de invalidar la frase vieja.
+      setStepUpOpen(true);
     } catch (err) {
       setError(formatError(err));
     } finally {
       setLoading(false);
     }
+  };
+
+  const performRotate = async () => {
+    await invoke("admin_rotate_seed", { phrase: confirmInput.trim() });
+    await refreshSeedStatus();
+    // Referencia liberada tras usarse (no garantía de borrado en V8 — ver README)
+    setConfirmInput("");
+    setStepUpOpen(false);
+    setPhase("done");
   };
 
   const handleAbort = () => {
@@ -158,6 +167,15 @@ export function AdminSeedPanel() {
             </Button>
           </div>
         </div>
+      )}
+
+      {stepUpOpen && (
+        <StepUpDialog
+          title="Confirmar rotación de la frase semilla"
+          description="Confirmá tu contraseña para rotar la frase. La frase anterior quedará invalidada."
+          onConfirmed={performRotate}
+          onClose={() => setStepUpOpen(false)}
+        />
       )}
     </div>
   );

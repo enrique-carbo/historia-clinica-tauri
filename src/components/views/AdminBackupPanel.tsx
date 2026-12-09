@@ -6,10 +6,12 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { Button } from "../ui/Button";
 import { Alert } from "../ui/Alert";
-import { useAuthStore } from "../../stores/useAuthStore";
 import { useBackupStore } from "../../stores/useBackupStore";
 import { formatDateTime } from "../../utils/dateUtils";
 import { backupReminder } from "../../utils/backupReminder";
+import { StepUpDialog } from "../StepUpDialog";
+import { withAutoLockSuspended } from "../../stores/useAutoLockStore";
+import { clearFrontendSession } from "../../hooks/useVaultLock";
 
 interface BackupFile {
   name: string;
@@ -48,7 +50,7 @@ function formatBytes(bytes: number): string {
 }
 
 export function AdminBackupPanel() {
-  const lockVault = useAuthStore((s) => s.lockVault);
+
   const { status: backupStatus, load: loadBackupStatus } = useBackupStore();
   const lastBackupDays = backupStatus
     ? backupReminder(backupStatus.last_backup_at).days
@@ -76,18 +78,22 @@ export function AdminBackupPanel() {
     | null
   >(null);
   const [restoring, setRestoring] = useState(false);
+  const [stepUpOpen, setStepUpOpen] = useState(false);
 
   const handleCreate = async () => {
     setError(null);
     setNotice(null);
     setCreating(true);
     try {
-      const dest = await open({
-        directory: true,
-        title: "Elegir dónde guardar el respaldo",
+      const info = await withAutoLockSuspended(async () => {
+        const dest = await open({
+          directory: true,
+          title: "Elegir dónde guardar el respaldo",
+        });
+        if (typeof dest !== "string") return null;
+        return await invoke<BackupInfo>("create_backup", { destParent: dest });
       });
-      if (typeof dest !== "string") return;
-      const info = await invoke<BackupInfo>("create_backup", { destParent: dest });
+      if (!info) return;
       setCreated(info);
       void loadBackupStatus();
     } catch (e) {
@@ -101,40 +107,55 @@ export function AdminBackupPanel() {
     setError(null);
     setNotice(null);
     try {
-      const src = await open({
-        directory: true,
-        title: "Elegir la carpeta del respaldo (respaldo-…)",
+      const validation = await withAutoLockSuspended(async () => {
+        const src = await open({
+          directory: true,
+          title: "Elegir la carpeta del respaldo (respaldo-…)",
+        });
+        if (typeof src !== "string") return null;
+        const checked = await invoke<BackupValidation>("validate_backup", {
+          srcPath: src,
+        });
+        return { src, checked };
       });
-      if (typeof src !== "string") return;
-      const validation = await invoke<BackupValidation>("validate_backup", { srcPath: src });
+      if (!validation) return;
       setPending({
-        path: src,
-        manifest: validation.manifest,
-        signatureStatus: validation.signature_status,
-        signatureWarning: validation.signature_warning,
+        path: validation.src,
+        manifest: validation.checked.manifest,
+        signatureStatus: validation.checked.signature_status,
+        signatureWarning: validation.checked.signature_warning,
       });
     } catch (e) {
       setError(formatError(e));
     }
   };
 
-  const handleConfirmRestore = async () => {
+  const handleConfirmRestore = () => {
+    if (!pending) return;
+    setError(null);
+    // Restore es destructivo: se confirma con la contraseña actual.
+    setStepUpOpen(true);
+  };
+
+  const performRestore = async () => {
     if (!pending) return;
     setRestoring(true);
     setError(null);
     try {
-      await invoke("restore_backup", {
-        request: {
-          srcPath: pending.path,
-          forceUnverified: pending.signatureStatus !== "verified",
-        },
-      });
-      // El backend ya cerró sesión, llaves y conexión: volver al login
-      lockVault();
-    } catch (e) {
-      setError(formatError(e));
+      await withAutoLockSuspended(() =>
+        invoke("restore_backup", {
+          request: {
+            srcPath: pending.path,
+            forceUnverified: pending.signatureStatus !== "verified",
+          },
+        }),
+      );
+      // El backend ya cerró sesión, llaves y conexión: limpiar todo el
+      // estado del frontend y volver al login.
+      setStepUpOpen(false);
+      clearFrontendSession();
+    } finally {
       setRestoring(false);
-      setPending(null);
     }
   };
 
@@ -309,6 +330,15 @@ export function AdminBackupPanel() {
           </div>
         )}
       </section>
+
+      {stepUpOpen && pending && (
+        <StepUpDialog
+          title="Confirmar restauración"
+          description="Confirmá tu contraseña para restaurar el respaldo. La aplicación cerrará la sesión y las llaves en memoria."
+          onConfirmed={performRestore}
+          onClose={() => setStepUpOpen(false)}
+        />
+      )}
     </div>
   );
 }

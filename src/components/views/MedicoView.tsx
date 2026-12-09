@@ -16,6 +16,7 @@ import { EntryForm } from "../../components/EntryForm";
 import { useNavigationStore, MedicoTab } from "../../stores/useNavigationStore";
 import { usePatientStore } from "../../stores/usePatientStore";
 import { useAuthStore } from "../../stores/useAuthStore";
+import { withAutoLockSuspended } from "../../stores/useAutoLockStore";
 import { BLIND_INDEX_LABEL } from "../../utils/schema";
 import { useModuleAvailable } from "../../hooks/useModuleAvailable";
 import {
@@ -95,10 +96,13 @@ export function MedicoView() {
     setExportError(null);
     try {
       // Un solo roundtrip: el backend descifra, renderiza y escribe —
-      // el snapshot (datos sensibles) nunca cruza el IPC.
-      const result = await invoke<ExportResult>("export_history", {
-        subjectId: selectedPatient.id,
-      });
+      // el snapshot (datos sensibles) nunca cruza el IPC. Se pausa el
+      // auto-lock para no cortar una exportación larga.
+      const result = await withAutoLockSuspended(() =>
+        invoke<ExportResult>("export_history", {
+          subjectId: selectedPatient.id,
+        }),
+      );
       setExportResult(result);
     } catch (e) {
       setExportError(formatError(e));

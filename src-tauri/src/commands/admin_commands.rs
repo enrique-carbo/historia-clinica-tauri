@@ -2,11 +2,12 @@ use super::{record_audit, with_conn};
 use crate::error::{
     CommandError, ERR_ADMIN_OR_ASSISTANT_REQUIRED, ERR_ADMIN_REQUIRED, ERR_INVALID_ROLE,
     ERR_LAST_ADMIN, ERR_OWN_PASSWORD_RESET, ERR_PASSWORD_TOO_SHORT, ERR_SESSION_REQUIRED,
-    ERR_SELF_DEACTIVATE, ERR_STAFF_REQUIRED, ERR_STORAGE_PATH, ERR_USERNAME_EMPTY,
-    ERR_USERNAME_TAKEN, ERR_USER_NOT_FOUND, ERR_VAULT_LOCKED,
+    ERR_SELF_DEACTIVATE, ERR_STAFF_REQUIRED, ERR_STEP_UP_REQUIRED, ERR_STORAGE_PATH,
+    ERR_USERNAME_EMPTY, ERR_USERNAME_TAKEN, ERR_USER_NOT_FOUND, ERR_VAULT_LOCKED,
 };
 use crate::security::{auth, data_key, seed, vault};
-use crate::types::{DbState, DataKey, SessionState, SessionUser};
+use crate::types::{DataKey, DbState, SessionState, SessionUser, StepUpState};
+use std::time::{Duration, Instant};
 use tauri::{Manager, State};
 use uuid::Uuid;
 use zeroize::Zeroizing;
@@ -72,6 +73,44 @@ pub fn require_admin_or_assistant(
         return Err(CommandError::new(ERR_ADMIN_OR_ASSISTANT_REQUIRED));
     }
     Ok(session.clone())
+}
+
+/// Vigencia del step-up: alcanza para completar la acción que se está
+/// confirmando (reset/rotación/restore), sin dejar la ventana abierta.
+pub const STEP_UP_TTL: Duration = Duration::from_secs(120);
+
+/// Habilita las acciones críticas por 2 minutos. Lo llama
+/// `verify_current_password` tras validar la contraseña de la sesión.
+pub fn grant_step_up(state: &State<'_, StepUpState>) -> Result<(), CommandError> {
+    let mut guard = state
+        .0
+        .lock()
+        .map_err(|_| CommandError::internal("Lock poisoned"))?;
+    *guard = Some(Instant::now() + STEP_UP_TTL);
+    Ok(())
+}
+
+/// Exige un step-up vigente. Es defensa en backend: no alcanza con que la
+/// UI haya mostrado el diálogo.
+pub fn require_step_up(state: &State<'_, StepUpState>) -> Result<(), CommandError> {
+    let guard = state
+        .0
+        .lock()
+        .map_err(|_| CommandError::internal("Lock poisoned"))?;
+    match *guard {
+        Some(until) if until > Instant::now() => Ok(()),
+        _ => Err(CommandError::new(ERR_STEP_UP_REQUIRED)),
+    }
+}
+
+/// Invalida el step-up (login nuevo, lock, recovery).
+pub fn clear_step_up(state: &State<'_, StepUpState>) -> Result<(), CommandError> {
+    let mut guard = state
+        .0
+        .lock()
+        .map_err(|_| CommandError::internal("Lock poisoned"))?;
+    *guard = None;
+    Ok(())
 }
 
 const VALID_ROLES: [&str; 4] = ["administrador", "asistente", "profesional", "paciente"];
@@ -322,10 +361,12 @@ pub fn admin_reset_password(
     new_password: Zeroizing<String>,
     app_handle: tauri::AppHandle,
     session_state: State<'_, SessionState>,
+    step_up_state: State<'_, StepUpState>,
     db_state: State<'_, DbState>,
     data_key_state: State<'_, DataKey>,
 ) -> Result<(), CommandError> {
     let actor = require_admin(&session_state)?;
+    require_step_up(&step_up_state)?;
 
     if new_password.len() < 8 {
         return Err(CommandError::new(ERR_PASSWORD_TOO_SHORT).with_param("min", "8"));
@@ -469,10 +510,12 @@ pub fn admin_rotate_seed(
     phrase: Zeroizing<String>,
     app_handle: tauri::AppHandle,
     session_state: State<'_, SessionState>,
+    step_up_state: State<'_, StepUpState>,
     db_state: State<'_, DbState>,
     data_key_state: State<'_, DataKey>,
 ) -> Result<(), CommandError> {
     let actor = require_admin(&session_state)?;
+    require_step_up(&step_up_state)?;
 
     // Validación de formato/checksum de la mnemonic antes de persistir.
     if !crate::security::seed::verify_seed_phrase(phrase.trim())? {
@@ -542,6 +585,38 @@ mod tests {
         let mut dk = Zeroizing::new([0u8; 32]);
         rand::RngCore::fill_bytes(&mut rand::rngs::OsRng, &mut *dk);
         dk
+    }
+
+    #[test]
+    fn test_step_up_grant_require_and_expiry() {
+        use std::sync::Mutex;
+        use std::time::{Duration, Instant};
+        use tauri::Manager;
+
+        let app = tauri::test::mock_app();
+        app.manage(StepUpState(Mutex::new(None)));
+        let state = app.state::<StepUpState>();
+
+        assert_eq!(
+            require_step_up(&state).unwrap_err().code,
+            ERR_STEP_UP_REQUIRED
+        );
+
+        grant_step_up(&state).unwrap();
+        assert!(require_step_up(&state).is_ok());
+
+        *state.0.lock().unwrap() = Some(Instant::now() - Duration::from_secs(1));
+        assert_eq!(
+            require_step_up(&state).unwrap_err().code,
+            ERR_STEP_UP_REQUIRED
+        );
+
+        grant_step_up(&state).unwrap();
+        clear_step_up(&state).unwrap();
+        assert_eq!(
+            require_step_up(&state).unwrap_err().code,
+            ERR_STEP_UP_REQUIRED
+        );
     }
 
     #[test]

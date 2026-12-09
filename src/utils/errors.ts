@@ -54,6 +54,8 @@ const MESSAGES: Record<string, string | ((params: Params) => string)> = {
     "No se puede desactivar: quedaría la instalación sin administradores activos.",
   ERR_OWN_PASSWORD_RESET:
     "Para tu propia cuenta usá «Cambiar contraseña» desde tu perfil.",
+  ERR_STEP_UP_REQUIRED:
+    "Por seguridad, confirmá tu contraseña para esta acción.",
 
   // --- Bóveda y semilla ---
   ERR_VAULT_LOCKED:

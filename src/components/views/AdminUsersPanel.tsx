@@ -7,6 +7,7 @@ import { Alert } from "../ui/Alert";
 import { Input } from "../ui/Input";
 import { useAuthStore } from "../../stores/useAuthStore";
 import { formatDateTime } from "../../utils/dateUtils";
+import { StepUpDialog } from "../StepUpDialog";
 import { ChevronDown } from "lucide-react";
 
 interface UserRow {
@@ -48,6 +49,7 @@ export function AdminUsersPanel() {
   const [resetTarget, setResetTarget] = useState<UserRow | null>(null);
   const [resetPassword, setResetPassword] = useState("");
   const [resetting, setResetting] = useState(false);
+  const [stepUpOpen, setStepUpOpen] = useState(false);
 
   const load = async () => {
     try {
@@ -102,8 +104,15 @@ export function AdminUsersPanel() {
     }
   };
 
-  const handleReset = async (e: React.FormEvent) => {
+  const handleReset = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!resetTarget) return;
+    setError(null);
+    // El reset es destructivo: primero se confirma con la contraseña actual.
+    setStepUpOpen(true);
+  };
+
+  const performReset = async () => {
     if (!resetTarget) return;
     setResetting(true);
     setError(null);
@@ -115,11 +124,10 @@ export function AdminUsersPanel() {
       setNotice(
         `Contraseña de «${resetTarget.username}» reseteada. Debe usar la contraseña nueva para entrar.`
       );
+      setStepUpOpen(false);
       setResetTarget(null);
       setResetPassword("");
       await load();
-    } catch (err) {
-      setError(formatError(err));
     } finally {
       setResetting(false);
     }
@@ -380,6 +388,15 @@ export function AdminUsersPanel() {
             </div>
           </form>
         </div>
+      )}
+
+      {stepUpOpen && resetTarget && (
+        <StepUpDialog
+          title="Confirmar reset de contraseña"
+          description={`Confirmá tu contraseña para resetear la de «${resetTarget.username}».`}
+          onConfirmed={performReset}
+          onClose={() => setStepUpOpen(false)}
+        />
       )}
     </div>
   );

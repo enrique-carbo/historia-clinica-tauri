@@ -41,6 +41,9 @@ pub const ERR_INVALID_ROLE: &str = "ERR_INVALID_ROLE";
 pub const ERR_SELF_DEACTIVATE: &str = "ERR_SELF_DEACTIVATE";
 pub const ERR_LAST_ADMIN: &str = "ERR_LAST_ADMIN";
 pub const ERR_OWN_PASSWORD_RESET: &str = "ERR_OWN_PASSWORD_RESET";
+/// Acción crítica (reset/rotate/restore) sin step-up vigente: el frontend
+/// debe pedir la contraseña actual antes de reintentar.
+pub const ERR_STEP_UP_REQUIRED: &str = "ERR_STEP_UP_REQUIRED";
 
 // --- Bóveda y semilla ---
 pub const ERR_VAULT_LOCKED: &str = "ERR_VAULT_LOCKED";

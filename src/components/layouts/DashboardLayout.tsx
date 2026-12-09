@@ -1,66 +1,45 @@
 import { CloseButton } from "../ui/CloseButton";
 import { ReactNode, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
 import { formatError } from "../../utils/errors";
 import { useAuthStore } from "../../stores/useAuthStore";
-import { usePatientStore } from "../../stores/usePatientStore";
-import { useEntityStore } from "../../stores/useEntityStore";
 import { useNavigationStore } from "../../stores/useNavigationStore";
 import { useSeedStore } from "../../stores/useSeedStore";
+import {
+  AUTO_LOCK_OPTIONS,
+  useAutoLockStore,
+} from "../../stores/useAutoLockStore";
 import { NavigationDrawer } from "../ui/Drawer";
 import { BackupReminderBanner } from "../BackupReminderBanner";
 import { SeedPhraseSetup } from "../SeedPhraseSetup";
 import { Alert } from "../ui/Alert";
-import { useEntryStore } from "../../stores/useEntryStore";
-import { useBackupStore } from "../../stores/useBackupStore";
 import { APP_NAME } from "../../utils/branding";
 import { KeyRound, LockKeyhole, Menu } from "lucide-react";
+import { useAutoLock } from "../../hooks/useAutoLock";
+import { AutoLockWarning } from "../AutoLockWarning";
+import { forceLockVaultNow, lockVaultNow } from "../../hooks/useVaultLock";
 
 interface DashboardLayoutProps {
   children: ReactNode;
 }
 
 export function DashboardLayout({ children }: DashboardLayoutProps) {
-  const { activeUser: user, lockVault } = useAuthStore();
+  const { activeUser: user } = useAuthStore();
   const { openDrawer } = useNavigationStore();
-  const { isSeedConfigured, setSeedConfigured, resetSeedStatus } = useSeedStore();
+  const { isSeedConfigured, setSeedConfigured } = useSeedStore();
+  const minutes = useAutoLockStore((state) => state.minutes);
+  const setMinutes = useAutoLockStore((state) => state.setMinutes);
   const [showSeedSetup, setShowSeedSetup] = useState(false);
   const [logoutError, setLogoutError] = useState<string | null>(null);
+
+  // El hook se llama siempre (antes de los returns) por las reglas de hooks.
+  const autoLock = useAutoLock(!!user, () => {
+    void forceLockVaultNow();
+  });
 
   const handleLogout = async () => {
     setLogoutError(null);
     try {
-      await invoke("lock_vault");
-      lockVault();
-
-      // Limpiar stores
-      useEntityStore.setState({
-        entities: [],
-        selectedEntity: null,
-        isLoading: false,
-        error: null,
-      });
-
-      usePatientStore.setState({
-        selected: null,
-        isLoading: false,
-        error: null,
-      });
-
-      useEntryStore.setState({
-        entries: [],
-        selectedEntry: null,
-        isLoading: false,
-        isLoadingMore: false,
-        error: null,
-      });
-
-      // El estado de respaldos es del admin logueado: no debe sobrevivir
-      // al cierre de sesión.
-      useBackupStore.setState({ status: null, isLoading: false });
-
-      // La seed se revalida contra el backend al próximo login.
-      resetSeedStatus();
+      await lockVaultNow();
     } catch (err) {
       setLogoutError(formatError(err));
     }
@@ -73,12 +52,23 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
   // Mostrar SeedPhraseSetup como modal
   if (showSeedSetup) {
     return (
-      <SeedPhraseSetup
-        onComplete={() => {
-          setSeedConfigured(true);
-          setShowSeedSetup(false);
-        }}
-      />
+      <>
+        <SeedPhraseSetup
+          onComplete={() => {
+            setSeedConfigured(true);
+            setShowSeedSetup(false);
+          }}
+        />
+        {autoLock.warningSeconds !== null && (
+          <AutoLockWarning
+            seconds={autoLock.warningSeconds}
+            onStay={autoLock.stayActive}
+            onLock={() => {
+              void forceLockVaultNow();
+            }}
+          />
+        )}
+      </>
     );
   }
 
@@ -108,6 +98,22 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
         </div>
 
         <div className="text-right flex items-center gap-2 sm:gap-4">
+          <label className="hidden lg:flex items-center gap-1.5 text-xs text-text-muted">
+            Bloqueo
+            <select
+              aria-label="Bloqueo automático por inactividad"
+              value={minutes}
+              onChange={(e) => setMinutes(Number(e.target.value))}
+              className="bg-surface border border-border rounded px-1.5 py-1 text-xs text-text-primary"
+            >
+              {AUTO_LOCK_OPTIONS.map((option) => (
+                <option key={option} value={option}>
+                  {option} min
+                </option>
+              ))}
+            </select>
+          </label>
+
           {/* Indicador de seed no configurada (solo el administrador la configura) */}
           {isAdmin && !isSeedConfigured && (
             <button
@@ -148,6 +154,16 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
 
       {/* CONTENIDO PRINCIPAL */}
       <main className="flex-1 overflow-y-auto p-4 sm:p-10">{children}</main>
+
+      {autoLock.warningSeconds !== null && (
+        <AutoLockWarning
+          seconds={autoLock.warningSeconds}
+          onStay={autoLock.stayActive}
+          onLock={() => {
+            void forceLockVaultNow();
+          }}
+        />
+      )}
     </div>
   );
 }

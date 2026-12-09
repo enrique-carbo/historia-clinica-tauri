@@ -31,6 +31,12 @@ describe("formatError", () => {
     );
   });
 
+  it("explica que hace falta step-up", () => {
+    expect(formatError({ code: "ERR_STEP_UP_REQUIRED" })).toContain(
+      "confirmá tu contraseña",
+    );
+  });
+
   it("explica que la seed ya está configurada", () => {
     expect(formatError({ code: "ERR_SEED_ALREADY_CONFIGURED" })).toContain(
       "ya está configurada",

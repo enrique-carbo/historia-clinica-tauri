@@ -2,14 +2,14 @@ use std::path::Path;
 
 use tauri::{AppHandle, Manager, State};
 
-use super::{record_audit, require_admin, with_conn};
+use super::{clear_step_up, record_audit, require_admin, require_step_up, with_conn};
 use crate::db;
 use crate::error::{
     CommandError, ERR_BACKUP_SIGNATURE_INVALID, ERR_BACKUP_UNVERIFIED, ERR_DB_NOT_INITIALIZED,
     ERR_SIGNING_KEY_MISSING, ERR_STORAGE_PATH,
 };
 use crate::security::backup;
-use crate::types::{CryptoState, DataKey, DbState, SessionState, SigningState};
+use crate::types::{CryptoState, DataKey, DbState, SessionState, SigningState, StepUpState};
 
 /// Resumen devuelto al frontend tras generar un respaldo.
 #[derive(serde::Serialize)]
@@ -220,6 +220,8 @@ pub struct RestoreRequest {
 /// `force_unverified` solo salta esa garantía cuando el manifest no es
 /// verificable (legado sin firma o firmante ajeno), nunca cuando la
 /// firma es inválida.
+// Tauri inyecta los State; agruparlos cambiaría el contrato del invoke.
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub fn restore_backup(
     app: AppHandle,
@@ -228,9 +230,11 @@ pub fn restore_backup(
     signing_state: State<'_, SigningState>,
     data_key_state: State<'_, DataKey>,
     session: State<'_, SessionState>,
+    step_up_state: State<'_, StepUpState>,
     request: RestoreRequest,
 ) -> Result<(), CommandError> {
     let actor = require_admin(&session)?;
+    require_step_up(&step_up_state)?;
     let app_dir = app_data_dir(&app)?;
     let src = Path::new(&request.src_path);
 
@@ -303,6 +307,7 @@ pub fn restore_backup(
         .0
         .lock()
         .map_err(|_| CommandError::internal("Lock poisoned"))? = None;
+    clear_step_up(&step_up_state)?;
 
     // 4. Cerrar la conexión (SQLite no puede quedar abierto sobre archivos reemplazados)
     let old_conn = db_state

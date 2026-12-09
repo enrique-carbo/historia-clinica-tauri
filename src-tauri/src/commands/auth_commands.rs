@@ -6,7 +6,7 @@ use crate::error::{
 };
 use crate::security::{auth, seed};
 use crate::security::data_key;
-use crate::types::{CryptoState, DataKey, DbState, SessionState, SessionUser};
+use crate::types::{CryptoState, DataKey, DbState, SessionState, SessionUser, StepUpState};
 use crate::security::vault;
 use tauri::{Manager, State};
 use uuid::Uuid;
@@ -92,7 +92,11 @@ pub fn login_user(
     form: LoginInput,
     db_state: State<'_, DbState>,
     session_state: State<'_, SessionState>,
+    step_up_state: State<'_, StepUpState>,
 ) -> Result<AuthResponse, CommandError> {
+    // Un login nuevo invalida cualquier step-up anterior.
+    super::clear_step_up(&step_up_state)?;
+
     super::with_conn(&db_state, |conn| {
         let mut stmt = conn
             .prepare("SELECT id, password_hash, role, is_active FROM users WHERE username = ?1;")
@@ -142,6 +146,37 @@ pub fn login_user(
             Err(CommandError::new(ERR_USER_NOT_FOUND))
         }
     })
+}
+
+/// Re-verifica la contraseña del usuario de la sesión y, si es correcta,
+/// habilita por 2 minutos las acciones críticas (reset/rotación/restore).
+#[tauri::command]
+pub fn verify_current_password(
+    password: Zeroizing<String>,
+    session_state: State<'_, SessionState>,
+    step_up_state: State<'_, StepUpState>,
+    db_state: State<'_, DbState>,
+) -> Result<bool, CommandError> {
+    let session = super::require_session(&session_state)?;
+
+    let is_valid = super::with_conn(&db_state, |conn| {
+        let (hash, is_active): (String, i64) = conn
+            .query_row(
+                "SELECT password_hash, is_active FROM users WHERE id = ?1",
+                rusqlite::params![&session.user_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .map_err(|e| format!("Usuario no encontrado: {}", e))?;
+        if is_active == 0 {
+            return Err(CommandError::new(ERR_USER_DISABLED));
+        }
+        Ok(auth::verify_password(&password, &hash)?)
+    })?;
+
+    if is_valid {
+        super::grant_step_up(&step_up_state)?;
+    }
+    Ok(is_valid)
 }
 
 /// Desbloquea la bóveda: inyecta master + llave de firma en RAM y, **solo
@@ -333,12 +368,15 @@ fn unlock_vault_core(
 /// 4. Actualiza la master en RAM (la llave de firma no cambia: mismo keypair).
 ///
 /// No toca `.data_key.master` (deriva de la seed, independiente de la contraseña).
+// Tauri inyecta los State; agruparlos cambiaría el contrato del invoke.
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub fn change_password(
     current_password: Zeroizing<String>,
     new_password: Zeroizing<String>,
     app_handle: tauri::AppHandle,
     session_state: State<'_, SessionState>,
+    step_up_state: State<'_, StepUpState>,
     db_state: State<'_, DbState>,
     crypto_state: State<'_, CryptoState>,
     data_key_state: State<'_, DataKey>,
@@ -379,6 +417,10 @@ pub fn change_password(
     // Actualizar master en RAM (sesión sigue abierta)
     let mut key_guard = crypto_state.0.lock().map_err(|_| "Lock poisoned")?;
     *key_guard = Some(new_master);
+
+    // La contraseña cambió: cualquier step-up concedido con la anterior
+    // deja de ser válido.
+    super::clear_step_up(&step_up_state)?;
 
     println!("🔑 [Auth] Contraseña cambiada para: {}", user_id);
     Ok(())
@@ -437,6 +479,7 @@ pub fn lock_vault(
     signing_state: State<'_, crate::types::SigningState>,
     data_key_state: State<'_, DataKey>,
     session_state: State<'_, SessionState>,
+    step_up_state: State<'_, StepUpState>,
 ) -> Result<(), CommandError> {
     // Limpiamos la llave de cifrado
     let mut crypto_guard = crypto_state.0.lock().unwrap();
@@ -457,6 +500,7 @@ pub fn lock_vault(
     // Si quedó una frase generada sin confirmar en el flujo de setup, se
     // borra al cerrar la bóveda.
     let _ = seed::clear_seed_phrase();
+    super::clear_step_up(&step_up_state)?;
 
     println!("🔒 [Core] Bóveda bloqueada. Llaves borradas de la RAM.");
     Ok(())
@@ -676,6 +720,7 @@ pub fn seed_recovery(
     app_handle: tauri::AppHandle,
     db_state: State<'_, DbState>,
     session_state: State<'_, SessionState>,
+    step_up_state: State<'_, StepUpState>,
     crypto_state: State<'_, CryptoState>,
     signing_state: State<'_, crate::types::SigningState>,
     data_key_state: State<'_, DataKey>,
@@ -688,6 +733,9 @@ pub fn seed_recovery(
     let outcome = super::with_conn(&db_state, |conn| {
         seed_recovery_core(&app_dir, conn, &seed_phrase, &new_password)
     })?;
+
+    // Sesión nueva: sin step-up heredado.
+    super::clear_step_up(&step_up_state)?;
 
     *session_state
         .0
@@ -1247,6 +1295,55 @@ mod tests {
     }
 
     #[test]
+    fn test_verify_current_password_grants_step_up() {
+        use std::sync::Mutex;
+        use tauri::Manager;
+
+        let dir = TempDir::new().unwrap();
+        let conn = crate::db::database::init_db(dir.path().to_path_buf()).unwrap();
+        conn.execute(
+            "INSERT INTO users (id, username, password_hash, role, created_at)
+             VALUES ('u-step', 'admin.step', ?1, 'administrador', ?2)",
+            rusqlite::params![
+                auth::hash_password("Password123").unwrap(),
+                chrono::Utc::now().to_rfc3339()
+            ],
+        )
+        .unwrap();
+
+        let app = tauri::test::mock_app();
+        app.manage(DbState(Mutex::new(Some(conn))));
+        app.manage(SessionState(Mutex::new(Some(SessionUser {
+            user_id: "u-step".into(),
+            username: "admin.step".into(),
+            role: "administrador".into(),
+        }))));
+        app.manage(StepUpState(Mutex::new(None)));
+
+        let ok = verify_current_password(
+            Zeroizing::new("Password123".to_string()),
+            app.state::<SessionState>(),
+            app.state::<StepUpState>(),
+            app.state::<DbState>(),
+        )
+        .unwrap();
+        assert!(ok);
+        assert!(crate::commands::require_step_up(&app.state::<StepUpState>()).is_ok());
+
+        // Contraseña incorrecta: no concede (ni extiende) el step-up.
+        *app.state::<StepUpState>().0.lock().unwrap() = None;
+        let ok = verify_current_password(
+            Zeroizing::new("Password-mal".to_string()),
+            app.state::<SessionState>(),
+            app.state::<StepUpState>(),
+            app.state::<DbState>(),
+        )
+        .unwrap();
+        assert!(!ok);
+        assert!(crate::commands::require_step_up(&app.state::<StepUpState>()).is_err());
+    }
+
+    #[test]
     fn test_lock_vault_clears_all_keys() {
         use std::sync::Mutex;
         use tauri::Manager;
@@ -1262,6 +1359,9 @@ mod tests {
             username: "admin".into(),
             role: "administrador".into(),
         }))));
+        app.manage(StepUpState(Mutex::new(Some(
+            std::time::Instant::now() + std::time::Duration::from_secs(60),
+        ))));
 
         // Bóveda abierta → las llaves están presentes
         assert!(app.state::<CryptoState>().0.lock().unwrap().is_some());
@@ -1273,6 +1373,7 @@ mod tests {
             app.state::<crate::types::SigningState>(),
             app.state::<DataKey>(),
             app.state::<SessionState>(),
+            app.state::<StepUpState>(),
         )
         .unwrap();
 
@@ -1282,6 +1383,7 @@ mod tests {
         assert_eq!(err.code, ERR_VAULT_LOCKED, "err: {}", err);
         assert!(!is_vault_unlocked(app.state::<CryptoState>()));
         assert!(app.state::<SessionState>().0.lock().unwrap().is_none());
+        assert!(app.state::<StepUpState>().0.lock().unwrap().is_none());
         assert!(app
             .state::<crate::types::SigningState>()
             .0
