@@ -27,7 +27,7 @@ pub use crate::core::api::record_audit;
 // --- HELPERS ---
 
 use crate::error::{CommandError, ERR_DB_NOT_INITIALIZED, ERR_VAULT_LOCKED};
-use crate::types::{CryptoState, DataKey, DbState};
+use crate::types::{DataKey, DbState};
 use rusqlite::Connection;
 use tauri::State;
 use zeroize::Zeroizing;
@@ -46,25 +46,6 @@ where
         .as_ref()
         .ok_or_else(|| CommandError::new(ERR_DB_NOT_INITIALIZED))?;
     callback(conn) // Se ejecuta, y al salir de esta línea, el Mutex se libera
-}
-
-/// Extrae la llave maestra de la RAM.
-///
-/// Devuelve `Zeroizing` porque esta llamada **clona** la llave: esa copia
-/// vivirá en el stack del caller y debe ponerse a cero al caer, no quedar
-/// residual en el heap/stack. Deref coercion (`&key` → `&[u8; 32]`) mantiene
-/// inalterados los call sites.
-pub fn get_key(
-    crypto_state: &State<'_, CryptoState>,
-) -> Result<Zeroizing<[u8; 32]>, CommandError> {
-    let guard = crypto_state
-        .0
-        .lock()
-        .map_err(|_| CommandError::internal("Lock poisoned"))?;
-    guard
-        .as_ref()
-        .map(|k| Zeroizing::new(**k))
-        .ok_or_else(|| CommandError::new(ERR_VAULT_LOCKED))
 }
 
 /// Helper: Extraer la data key del DataKey state.

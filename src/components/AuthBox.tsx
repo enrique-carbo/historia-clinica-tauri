@@ -43,8 +43,9 @@ export function AuthBox() {
       form: { username, password_plain: password },
     });
 
+    // El backend deriva el user_id de la sesión de `login_user`; no se manda
+    // desde el frontend (evita abrir la bóveda de otra cuenta).
     await invoke("unlock_vault", {
-      userId: user.user_id,
       password: password,
       seedPhrase: seed ?? null,
     });

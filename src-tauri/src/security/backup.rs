@@ -1,6 +1,7 @@
 use crate::commands::public_key_at;
 use crate::db::migrations::MIGRATIONS;
 use crate::security::crypto;
+use crate::security::fs_guard;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fs;
@@ -150,8 +151,9 @@ pub fn create_backup(
         dest = dest_parent.join(format!("{}{}-{}", BACKUP_PREFIX, ts, n));
         n += 1;
     }
-    fs::create_dir_all(&dest)
-        .map_err(|e| format!("No se pudo crear la carpeta del respaldo: {}", e))?;
+    // El destino lo elige el usuario (puede ser un pendrive exFAT): los
+    // permisos son best-effort para no abortar el respaldo.
+    fs_guard::ensure_private_dir_best_effort(&dest);
 
     // Recolectar archivos candidatos (sidecars WAL solo si quedó contenido)
     let mut names: Vec<String> = Vec::new();
@@ -184,7 +186,7 @@ pub fn create_backup(
             bytes: bytes.len() as u64,
             name: name.clone(),
         };
-        fs::write(dest.join(&name), &bytes)
+        fs_guard::write_private_best_effort(&dest.join(&name), &bytes)
             .map_err(|e| format!("No se pudo copiar '{}': {}", name, e))?;
         files.push(entry);
     }
@@ -203,9 +205,9 @@ pub fn create_backup(
     let material_hash: [u8; 32] = Sha256::digest(manifest.signing_material()).into();
     manifest.signature = crypto::sign_hash(&material_hash, signing_key_bytes)?;
 
-    fs::write(
-        dest.join(MANIFEST_FILENAME),
-        serde_json::to_vec_pretty(&manifest).map_err(|e| e.to_string())?,
+    fs_guard::write_private_best_effort(
+        &dest.join(MANIFEST_FILENAME),
+        &serde_json::to_vec_pretty(&manifest).map_err(|e| e.to_string())?,
     )
     .map_err(|e| format!("No se pudo escribir el manifest: {}", e))?;
 
@@ -263,6 +265,12 @@ pub fn validate_backup(src: &Path) -> Result<Manifest, String> {
     let mut has_db = false;
     for f in &manifest.files {
         validate_file_name(&f.name)?;
+        // El restore escribe nombres planos en app_dir: aceptar cualquier
+        // archivo permitiría depositar basura arbitraria en el directorio
+        // de datos. Solo se restauran piezas de un respaldo real.
+        if !is_backup_candidate(&f.name) && !is_wal_sidecar(&f.name) {
+            return Err(format!("Archivo no permitido en el respaldo: {:?}", f.name));
+        }
         if f.name == DB_FILENAME {
             has_db = true;
         }
@@ -347,13 +355,14 @@ pub fn verify_manifest_signature(
 pub fn restore_backup(src: &Path, app_dir: &Path) -> Result<Manifest, String> {
     let manifest = validate_backup(src)?;
 
-    fs::create_dir_all(app_dir)
-        .map_err(|e| format!("No se pudo crear el directorio de datos: {}", e))?;
+    // El directorio de datos es local: acá los permisos son estrictos.
+    fs_guard::ensure_private_dir(app_dir)
+        .map_err(|e| format!("No se pudo preparar el directorio de datos: {}", e))?;
 
     for f in &manifest.files {
         let bytes = fs::read(src.join(&f.name))
             .map_err(|e| format!("No se pudo leer '{}': {}", f.name, e))?;
-        fs::write(app_dir.join(&f.name), &bytes)
+        fs_guard::write_private(&app_dir.join(&f.name), &bytes)
             .map_err(|e| format!("No se pudo restaurar '{}': {}", f.name, e))?;
     }
 
@@ -558,6 +567,33 @@ mod tests {
 
         let err = validate_backup(&path).unwrap_err();
         assert!(err.contains("inválido"), "error: {}", err);
+    }
+
+    #[test]
+    fn test_validate_rejects_non_backup_file() {
+        let (app, conn) = make_installation();
+        let dest_parent = TempDir::new().unwrap();
+        let (path, _) = create_backup(&conn, app.path(), dest_parent.path(), "u1", &TEST_SK).unwrap();
+
+        // Archivo con nombre plano pero ajeno a un respaldo (ej. un payload
+        // que el manifest querría depositar en app_dir al restaurar).
+        let bytes = b"contenido ajeno";
+        fs::write(path.join("malicioso.txt"), bytes).unwrap();
+
+        let mut manifest = read_manifest(&path).unwrap();
+        manifest.files.push(FileEntry {
+            name: "malicioso.txt".to_string(),
+            sha256: sha256_hex(bytes),
+            bytes: bytes.len() as u64,
+        });
+        fs::write(
+            path.join(MANIFEST_FILENAME),
+            serde_json::to_vec_pretty(&manifest).unwrap(),
+        )
+        .unwrap();
+
+        let err = validate_backup(&path).unwrap_err();
+        assert!(err.contains("no permitido"), "error: {}", err);
     }
 
     #[test]

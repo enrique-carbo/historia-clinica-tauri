@@ -2,8 +2,8 @@ use super::{record_audit, with_conn};
 use crate::error::{
     CommandError, ERR_ADMIN_OR_ASSISTANT_REQUIRED, ERR_ADMIN_REQUIRED, ERR_INVALID_ROLE,
     ERR_LAST_ADMIN, ERR_OWN_PASSWORD_RESET, ERR_PASSWORD_TOO_SHORT, ERR_SESSION_REQUIRED,
-    ERR_SELF_DEACTIVATE, ERR_STORAGE_PATH, ERR_USERNAME_EMPTY, ERR_USERNAME_TAKEN,
-    ERR_USER_NOT_FOUND, ERR_VAULT_LOCKED,
+    ERR_SELF_DEACTIVATE, ERR_STAFF_REQUIRED, ERR_STORAGE_PATH, ERR_USERNAME_EMPTY,
+    ERR_USERNAME_TAKEN, ERR_USER_NOT_FOUND, ERR_VAULT_LOCKED,
 };
 use crate::security::{auth, data_key, vault};
 use crate::types::{DbState, DataKey, SessionState, SessionUser};
@@ -42,6 +42,18 @@ pub fn require_session(
         .as_ref()
         .cloned()
         .ok_or_else(|| CommandError::new(ERR_SESSION_REQUIRED))
+}
+
+/// Exige una cuenta de personal (cualquier rol salvo `paciente`). Los
+/// comandos clínicos la usan además de `get_data_key`: un paciente no debe
+/// leer ni escribir datos clínicos ni siquiera si la DataKey quedara en RAM
+/// por una sesión previa.
+pub fn require_staff(session_state: &State<'_, SessionState>) -> Result<SessionUser, CommandError> {
+    let session = require_session(session_state)?;
+    if session.role == "paciente" {
+        return Err(CommandError::new(ERR_STAFF_REQUIRED));
+    }
+    Ok(session)
 }
 
 /// Exige rol administrador o asistente — operaciones de admisión

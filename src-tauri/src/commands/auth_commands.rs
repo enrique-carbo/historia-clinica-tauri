@@ -1,7 +1,7 @@
 use crate::error::{
     CommandError, ERR_NO_ACTIVE_ADMIN, ERR_PASSWORD_SAME_AS_CURRENT, ERR_PASSWORD_TOO_SHORT,
     ERR_REGISTRATION_CLOSED, ERR_SEED_EMPTY, ERR_SEED_INVALID, ERR_SEED_NOT_CONFIGURED,
-    ERR_STORAGE_PATH, ERR_USERNAME_TAKEN,
+    ERR_STORAGE_PATH, ERR_USERNAME_EMPTY, ERR_USERNAME_TAKEN,
     ERR_USER_DISABLED, ERR_USER_NOT_FOUND, ERR_VAULT_LOCKED, ERR_WRONG_PASSWORD,
 };
 use crate::security::{auth, seed};
@@ -41,6 +41,15 @@ pub fn register_user(
     form: RegisterInput,
     db_state: State<'_, DbState>,
 ) -> Result<String, CommandError> {
+    // Validación server-side: el `minLength` del HTML no es una garantía.
+    let username = form.username.trim();
+    if username.is_empty() {
+        return Err(CommandError::new(ERR_USERNAME_EMPTY));
+    }
+    if form.password_plain.len() < 8 {
+        return Err(CommandError::new(ERR_PASSWORD_TOO_SHORT).with_param("min", "8"));
+    }
+
     let hashed = auth::hash_password(&form.password_plain)?;
     let user_id = Uuid::new_v4().to_string();
     let now = chrono::Utc::now().to_rfc3339();
@@ -144,15 +153,25 @@ pub fn login_user(
 /// clínico falla por arquitectura, no por ACL (teleconsulta §4).
 #[tauri::command]
 pub fn unlock_vault(
-    user_id: String,
     password: Zeroizing<String>,
     seed_phrase: Option<Zeroizing<String>>,
     app_handle: tauri::AppHandle,
+    session_state: State<'_, SessionState>,
     db_state: State<'_, crate::types::DbState>,
     crypto_state: State<'_, CryptoState>,
     signing_state: State<'_, crate::types::SigningState>,
     data_key_state: State<'_, DataKey>,
 ) -> Result<bool, CommandError> {
+    // Identidad desde la sesión creada por `login_user`: el frontend no
+    // elige qué bóveda abrir (ni puede inventar un user_id).
+    let user_id = super::require_session(&session_state)?.user_id;
+
+    // El unlock pertenece a la sesión nueva: las llaves viejas no deben
+    // sobrevivir aunque el desbloqueo falle (ej. SEED_REQUIRED).
+    *crypto_state.0.lock().map_err(|_| CommandError::internal("Lock poisoned"))? = None;
+    *signing_state.0.lock().map_err(|_| CommandError::internal("Lock poisoned"))? = None;
+    *data_key_state.0.lock().map_err(|_| CommandError::internal("Lock poisoned"))? = None;
+
     let app_dir = app_handle
         .path()
         .app_local_data_dir()
@@ -200,18 +219,24 @@ fn unlock_vault_core(
     seed_phrase: Option<&str>,
     conn: &rusqlite::Connection,
 ) -> Result<UnlockedKeys, CommandError> {
+    // Cuenta válida ANTES de tocar el vault: evita crear un vault para un
+    // usuario inexistente o desactivado. `login_user` ya lo verifica, pero
+    // `unlock_vault` es una superficie aparte y debe fallar cerrada.
+    let (role, is_active): (String, i64) = conn
+        .query_row(
+            "SELECT role, is_active FROM users WHERE id = ?1",
+            rusqlite::params![user_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .map_err(|e| format!("Usuario no encontrado: {}", e))?;
+    if is_active == 0 {
+        return Err(CommandError::new(ERR_USER_DISABLED));
+    }
+
     // El vault devuelve: llave maestra, llave privada de firma y pública opcional
     // (la pública solo viene en `Some` cuando el vault se crea en ESTA llamada).
     let (master_key, private_signing_key, public_key_opt) =
         vault::unlock_user_vault(app_dir.clone(), user_id, password)?;
-
-    let role: String = conn
-        .query_row(
-            "SELECT role FROM users WHERE id = ?1",
-            rusqlite::params![user_id],
-            |r| r.get(0),
-        )
-        .map_err(|e| format!("Usuario no encontrado: {}", e))?;
 
     let public_key_hex = match public_key_opt {
         Some(pk) => pk,
@@ -459,20 +484,6 @@ pub fn setup_seed_master_wrap(
     data_key::save_master_wrap(&app_dir, &data_key, &phrase)?;
     println!("🌱 [Seed] Master wrap creado (.data_key.master)");
     Ok(())
-}
-
-#[tauri::command]
-pub fn test_crypto_flow(
-    text: String,
-    crypto_state: State<'_, CryptoState>,
-) -> Result<String, CommandError> {
-    let master_key = super::get_key(&crypto_state)?;
-    let encrypted = crate::security::crypto::encrypt_text(&text, &master_key)?;
-    let decrypted = crate::security::crypto::decrypt_text(&encrypted, &master_key)?;
-    Ok(format!(
-        "Cifrado Hex: {}. Descifrado: {}",
-        encrypted.ciphertext, decrypted
-    ))
 }
 
 #[tauri::command]
@@ -807,6 +818,46 @@ mod tests {
     }
 
     #[test]
+    fn test_unlock_vault_core_rejects_inactive_user_before_creating_vault() {
+        let (dir, conn, uid) = setup_role_user("profesional");
+        conn.execute(
+            "UPDATE users SET is_active = 0 WHERE id = ?1",
+            rusqlite::params![&uid],
+        )
+        .unwrap();
+
+        let err = expect_err(unlock_vault_core(
+            dir.path().to_path_buf(),
+            &uid,
+            "Pass-1234",
+            None,
+            &conn,
+        ));
+        assert_eq!(err.code, ERR_USER_DISABLED, "err: {}", err);
+
+        // No debe haber creado un vault para una cuenta desactivada.
+        assert!(!dir.path().join(format!("vault_{}.bin", uid)).exists());
+        assert!(!dir.path().join(format!("vault_{}.salt", uid)).exists());
+    }
+
+    #[test]
+    fn test_unlock_vault_core_rejects_unknown_user() {
+        let (dir, conn, _uid) = setup_role_user("profesional");
+        let err = expect_err(unlock_vault_core(
+            dir.path().to_path_buf(),
+            "usuario-inexistente",
+            "Pass-1234",
+            None,
+            &conn,
+        ));
+        assert_eq!(err.code, crate::error::ERR_INTERNAL, "err: {}", err);
+        assert!(!dir
+            .path()
+            .join("vault_usuario-inexistente.bin")
+            .exists());
+    }
+
+    #[test]
     fn test_unlock_vault_staff_seed_required_without_seed() {
         let (dir, conn, _dk, admin_id) = setup_installation();
         // Sin wrap personal → cae al bootstrap con master wrap; sin frase → SEED_REQUIRED.
@@ -1074,6 +1125,75 @@ mod tests {
         assert_eq!(err.code, ERR_SEED_NOT_CONFIGURED, "error: {}", err);
     }
 
+    // ---- register_user (bootstrap): validación server-side ----
+
+    fn register_app() -> (tauri::App<tauri::test::MockRuntime>, TempDir) {
+        use std::sync::Mutex;
+        use tauri::Manager;
+
+        let dir = TempDir::new().unwrap();
+        let conn = crate::db::database::init_db(dir.path().to_path_buf()).unwrap();
+        let app = tauri::test::mock_app();
+        app.manage(DbState(Mutex::new(Some(conn))));
+        (app, dir)
+    }
+
+    fn register(
+        app: &tauri::App<tauri::test::MockRuntime>,
+        username: &str,
+        password: &str,
+    ) -> Result<String, CommandError> {
+        use tauri::Manager;
+        register_user(
+            RegisterInput {
+                username: username.to_string(),
+                password_plain: Zeroizing::new(password.to_string()),
+            },
+            app.state::<DbState>(),
+        )
+    }
+
+    #[test]
+    fn test_register_user_rejects_short_password() {
+        let (app, _dir) = register_app();
+        let err = expect_err(register(&app, "admin", "corta"));
+        assert_eq!(err.code, ERR_PASSWORD_TOO_SHORT, "err: {}", err);
+    }
+
+    #[test]
+    fn test_register_user_rejects_empty_username() {
+        let (app, _dir) = register_app();
+        let err = expect_err(register(&app, "   ", "Password123"));
+        assert_eq!(err.code, ERR_USERNAME_EMPTY, "err: {}", err);
+    }
+
+    #[test]
+    fn test_register_user_bootstrap_and_closes_registration() {
+        use tauri::Manager;
+
+        let (app, _dir) = register_app();
+        let uid = register(&app, "admin", "Password123").expect("bootstrap");
+        assert!(!uid.is_empty());
+
+        {
+            let db = app.state::<DbState>();
+            let guard = db.0.lock().unwrap();
+            let (username, role): (String, String) = guard
+                .as_ref()
+                .unwrap()
+                .query_row("SELECT username, role FROM users", [], |r| {
+                    Ok((r.get(0)?, r.get(1)?))
+                })
+                .unwrap();
+            assert_eq!(username, "admin");
+            assert_eq!(role, "administrador");
+        }
+
+        // Segundo alta libre → cerrada.
+        let err = expect_err(register(&app, "otro", "Password123"));
+        assert_eq!(err.code, ERR_REGISTRATION_CLOSED, "err: {}", err);
+    }
+
     #[test]
     fn test_lock_vault_clears_all_keys() {
         use std::sync::Mutex;
@@ -1091,8 +1211,8 @@ mod tests {
             role: "administrador".into(),
         }))));
 
-        // Bóveda abierta → las extracciones funcionan
-        assert!(crate::commands::get_key(&app.state::<CryptoState>()).is_ok());
+        // Bóveda abierta → las llaves están presentes
+        assert!(app.state::<CryptoState>().0.lock().unwrap().is_some());
         assert!(crate::commands::get_data_key(&app.state::<DataKey>()).is_ok());
         assert!(is_vault_unlocked(app.state::<CryptoState>()));
 
@@ -1105,8 +1225,7 @@ mod tests {
         .unwrap();
 
         // Tras lock_vault ninguna llave es extraíble y la sesión está limpia
-        let err = crate::commands::get_key(&app.state::<CryptoState>()).unwrap_err();
-        assert_eq!(err.code, ERR_VAULT_LOCKED, "err: {}", err);
+        assert!(app.state::<CryptoState>().0.lock().unwrap().is_none());
         let err = crate::commands::get_data_key(&app.state::<DataKey>()).unwrap_err();
         assert_eq!(err.code, ERR_VAULT_LOCKED, "err: {}", err);
         assert!(!is_vault_unlocked(app.state::<CryptoState>()));

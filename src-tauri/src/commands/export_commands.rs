@@ -7,7 +7,7 @@ use crate::export::render::{
     append_signature_section, export_filename, render_markdown, ExportEntry, ExportPatient,
     ExportProfessional, ExportSnapshot,
 };
-use crate::security::crypto;
+use crate::security::{crypto, fs_guard};
 use crate::types::{DataKey, DbState, SessionState, SigningState};
 use serde::Serialize;
 use std::path::Path;
@@ -16,7 +16,7 @@ use tauri_plugin_dialog::DialogExt;
 
 use super::{
     get_entity, get_entries_by_subject, professional_profile_commands::load_profile,
-    record_audit, require_session,
+    record_audit, require_session, require_staff,
 };
 
 #[derive(Debug, Serialize)]
@@ -40,13 +40,19 @@ fn build_export_snapshot(
     db_state: State<'_, DbState>,
     data_key_state: State<'_, DataKey>,
 ) -> Result<ExportSnapshot, CommandError> {
-    let session = require_session(&session_state)?;
-    let entity = get_entity(subject_id, db_state.clone(), data_key_state.clone())?;
+    let session = require_staff(&session_state)?;
+    let entity = get_entity(
+        subject_id,
+        session_state.clone(),
+        db_state.clone(),
+        data_key_state.clone(),
+    )?;
 
     let entries = get_entries_by_subject(
         subject_id,
         i64::MAX,
         0,
+        session_state.clone(),
         db_state.clone(),
         data_key_state.clone(),
     )?;
@@ -103,7 +109,7 @@ pub fn export_history<R: tauri::Runtime>(
     schema_state: State<'_, SchemaConfig>,
     signing_state: State<'_, SigningState>,
 ) -> Result<ExportResult, CommandError> {
-    let session = require_session(&session_state)?;
+    let session = require_staff(&session_state)?;
     let snapshot =
         build_export_snapshot(subject_id, session_state, db_state.clone(), data_key_state)?;
 
@@ -173,7 +179,8 @@ fn write_export(
     let final_doc = append_signature_section(&markdown, &signature_hex, &public_hex);
     let filename = export_filename(snapshot);
 
-    std::fs::create_dir_all(dir)
+    // El export es PHI descifrado: carpeta 0700 y archivo 0600.
+    fs_guard::ensure_private_dir(dir)
         .map_err(|e| CommandError::internal(format!("Error creando carpeta de exports: {}", e)))?;
 
     let mut path = dir.join(&filename);
@@ -188,7 +195,7 @@ fn write_export(
         }
     }
 
-    std::fs::write(&path, &final_doc)
+    fs_guard::write_private(&path, final_doc.as_bytes())
         .map_err(|e| CommandError::internal(format!("Error escribiendo el archivo: {}", e)))?;
 
     println!("✅ [Export] Historia clínica exportada (firmada): {:?}", path);
@@ -235,7 +242,9 @@ pub async fn save_text_file(
     let path = path
         .into_path()
         .map_err(|e| CommandError::internal(e.to_string()))?;
-    std::fs::write(&path, content.as_bytes())
+    // El contenido puede ser PHI (solicitudes): 0600 best-effort, porque el
+    // destino lo eligió el usuario y puede estar en un filesystem sin permisos.
+    fs_guard::write_private_best_effort(&path, content.as_bytes())
         .map_err(|e| CommandError::internal(format!("Error escribiendo el archivo: {}", e)))?;
 
     Ok(Some(path.to_string_lossy().into_owned()))

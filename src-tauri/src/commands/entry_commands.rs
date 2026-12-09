@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use tauri::State;
 use uuid::Uuid;
 
-use super::{get_data_key, require_session, with_conn};
+use super::{get_data_key, require_staff, with_conn};
 
 pub type EntryPayload = HashMap<String, String>;
 
@@ -112,9 +112,10 @@ pub fn create_entry(
     signing_state: State<'_, SigningState>,
 ) -> Result<String, CommandError> {
     let data_key = get_data_key(&data_key_state)?;
-    // Autor desde la sesión: mantiene author_id y llave de firma del mismo
-    // usuario por construcción (el parámetro no existe para suplantar).
-    let author_id = require_session(&session_state)?.user_id;
+    // Autor desde la sesión y solo staff: mantiene author_id y llave de
+    // firma del mismo usuario por construcción (el parámetro no existe para
+    // suplantar) y un paciente no escribe entries.
+    let author_id = require_staff(&session_state)?.user_id;
 
     // Validar categoría
     let valid_categories = ["SOAP_NOTE", "MEDICATION", "ALLERGY", "CONDITION"];
@@ -203,9 +204,11 @@ pub fn create_entry(
 #[tauri::command]
 pub fn get_entry(
     id: String,
+    session_state: State<'_, SessionState>,
     db_state: State<'_, DbState>,
     data_key_state: State<'_, DataKey>,
 ) -> Result<EntryRecord, CommandError> {
+    require_staff(&session_state)?;
     let data_key = get_data_key(&data_key_state)?;
 
     let row = with_conn(&db_state, |conn| {
@@ -325,9 +328,11 @@ pub fn get_entries_by_subject(
     subject_id: i64,
     limit: i64,
     offset: i64,
+    session_state: State<'_, SessionState>,
     db_state: State<'_, DbState>,
     data_key_state: State<'_, DataKey>,
 ) -> Result<Vec<EntryRecord>, CommandError> {
+    require_staff(&session_state)?;
     let data_key = get_data_key(&data_key_state)?;
 
     let rows = with_conn(&db_state, |conn| {
@@ -455,9 +460,11 @@ pub fn get_entries_by_category(
     category: String,
     limit: i64,
     offset: i64,
+    session_state: State<'_, SessionState>,
     db_state: State<'_, DbState>,
     data_key_state: State<'_, DataKey>,
 ) -> Result<Vec<EntryRecord>, CommandError> {
+    require_staff(&session_state)?;
     let data_key = get_data_key(&data_key_state)?;
 
     let rows = with_conn(&db_state, |conn| {
@@ -579,6 +586,9 @@ pub fn get_entries_by_category(
 }
 
 /// Busca entries por título (búsqueda parcial, case-insensitive)
+// Tauri inyecta los State; agruparlos en un struct cambiaría el contrato del
+// invoke. Mismo criterio que create_entry/unlock_vault/seed_recovery.
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub fn search_entries(
     subject_id: i64,
@@ -586,9 +596,11 @@ pub fn search_entries(
     category: Option<String>,
     limit: i64,
     offset: i64,
+    session_state: State<'_, SessionState>,
     db_state: State<'_, DbState>,
     data_key_state: State<'_, DataKey>,
 ) -> Result<Vec<EntryRecord>, CommandError> {
+    require_staff(&session_state)?;
     let data_key = get_data_key(&data_key_state)?;
     let search_pattern = format!("%{}%", query.trim().to_lowercase());
 
@@ -991,6 +1003,14 @@ mod tests {
         setup_with(true, true)
     }
 
+    fn set_role(env: &TestEnv, role: &str) {
+        let ss = env.app.state::<SessionState>();
+        let mut guard = ss.0.lock().unwrap();
+        if let Some(session) = guard.as_mut() {
+            session.role = role.to_string();
+        }
+    }
+
     fn payload_sample() -> EntryPayload {
         let mut p = EntryPayload::new();
         p.insert("subjetivo".to_string(), "Dolor de cabeza".to_string());
@@ -1023,7 +1043,12 @@ mod tests {
     }
 
     fn get(env: &TestEnv, id: &str) -> Result<EntryRecord, CommandError> {
-        get_entry(id.to_string(), env.app.state::<DbState>(), env.app.state::<DataKey>())
+        get_entry(
+            id.to_string(),
+            env.app.state::<SessionState>(),
+            env.app.state::<DbState>(),
+            env.app.state::<DataKey>(),
+        )
     }
 
     fn list_subject(
@@ -1036,6 +1061,7 @@ mod tests {
             subject_id,
             limit,
             offset,
+            env.app.state::<SessionState>(),
             env.app.state::<DbState>(),
             env.app.state::<DataKey>(),
         )
@@ -1051,6 +1077,7 @@ mod tests {
             category.to_string(),
             50,
             0,
+            env.app.state::<SessionState>(),
             env.app.state::<DbState>(),
             env.app.state::<DataKey>(),
         )
@@ -1068,6 +1095,7 @@ mod tests {
             category.map(|c| c.to_string()),
             50,
             0,
+            env.app.state::<SessionState>(),
             env.app.state::<DbState>(),
             env.app.state::<DataKey>(),
         )
@@ -1438,6 +1466,36 @@ mod tests {
         )
         .expect_err("debe rechazar perfil incompleto");
         assert_eq!(err.code, ERR_PROFILE_INCOMPLETE, "err: {}", err);
+    }
+
+    #[test]
+    fn test_create_entry_requires_staff() {
+        let env = setup();
+        set_role(&env, "paciente");
+
+        let err = create(&env, env.entity_id, "Nota de paciente").expect_err("paciente no escribe");
+        assert_eq!(err.code, crate::error::ERR_STAFF_REQUIRED, "err: {}", err);
+    }
+
+    #[test]
+    fn test_clinical_reads_require_staff() {
+        let env = setup();
+        let id = create(&env, env.entity_id, "Nota clínica").expect("create");
+
+        // Un paciente con DataKey en RAM (sesión previa) no debe leer nada.
+        set_role(&env, "paciente");
+
+        let err = get(&env, &id).expect_err("paciente no lee entries");
+        assert_eq!(err.code, crate::error::ERR_STAFF_REQUIRED, "err: {}", err);
+
+        let err = list_subject(&env, env.entity_id, 10, 0).expect_err("paciente no lista");
+        assert_eq!(err.code, crate::error::ERR_STAFF_REQUIRED, "err: {}", err);
+
+        let err = list_category(&env, env.entity_id, "SOAP_NOTE").expect_err("paciente no filtra");
+        assert_eq!(err.code, crate::error::ERR_STAFF_REQUIRED, "err: {}", err);
+
+        let err = search(&env, env.entity_id, "Nota", None).expect_err("paciente no busca");
+        assert_eq!(err.code, crate::error::ERR_STAFF_REQUIRED, "err: {}", err);
     }
 
     // --- listados y paginación ---

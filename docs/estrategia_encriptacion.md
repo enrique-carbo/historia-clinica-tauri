@@ -179,6 +179,36 @@ El administrador **no gana lectura nueva de datos clínicos** (misma DataKey, mi
 - **No puede garantizar:** copias que escape del `Zeroizing` — buffers de `serde_json` en el canal IPC (el IPC copia argumentos y resultados), registros/dump de pila del runtime, memoria de swap o de archivos de página si el OS intercambia el proceso, ni el heap de V8. En el frontend solo se limpian **referencias** (`setPassword("")`): V8 no permite borrado criptográfico de strings.
 - **Máximo práctico:** la ventana que se protege es la que va *después* de liberar la llave (`lock_vault`, fin de command, cierre de sesión). **Con la bóveda abierta, un volcado de memoria del proceso expone las llaves vivas** — esa es una limitación de cualquier app que necesite usar las llaves en RAM. No se usan `mlock`/`VirtualLock` ni se audita el swap.
 
+### 4.8 Superficie de commands y permisos del sistema operativo
+
+El cifrado en reposo asume que el proceso y el usuario del SO están sanos.
+Estas capas cierran huecos de la superficie sin cambiar el modelo cripto:
+
+* **Identidad de sesión:** `unlock_vault` no acepta `user_id` del frontend;
+  lo deriva de la sesión creada por `login_user`, rechaza cuentas
+  `is_active = 0` **antes** de tocar el vault y limpia las llaves previas.
+  Los commands clínicos (entries, entities, export) exigen
+  `require_staff()`: el rol `paciente` recibe `ERR_STAFF_REQUIRED` aunque la
+  DataKey esté en RAM por una sesión previa.
+* **Permisos OS (Unix):** el directorio de datos queda `0700` y cada archivo
+  sensible (DB, `.data_key.*`, `vault_*.{bin,salt}`, exports `.md`) `0600`.
+  `harden_existing` corrige instalaciones previas al arrancar. Los respaldos
+  en destinos externos son *best-effort* (el filesystem puede no soportar
+  permisos). En Windows la ACL de `%LOCALAPPDATA%` ya es por usuario.
+* **CSP:** el webview corre con `default-src 'self'` y `script-src 'self'`
+  (sin scripts inline); el bootstrap del tema es un archivo externo. Reduce
+  el impacto de un XSS: el Core no usa `dangerouslySetInnerHTML`, pero el
+  HTML de módulos y las dependencias son superficie.
+* **Restore:** solo se aceptan nombres de archivo que formen parte de un
+  respaldo real (`historia_clinica.db`, `fichio-*.db`, wraps/vaults y
+  sidecars WAL); un manifest no puede depositar archivos arbitrarios en el
+  directorio de datos.
+
+Límite honesto: un atacante con la **misma cuenta del SO** (o root) puede
+leer la RAM del proceso desbloqueado y los archivos. Estas capas protegen
+frente a otros usuarios locales, respaldos robados y XSS en el webview; no
+frente a un compromiso total de la sesión del sistema.
+
 ---
 
 ## ☁️ 5. Flujo de Sincronización Segura (Futuro: PocketBase)

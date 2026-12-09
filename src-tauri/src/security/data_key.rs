@@ -7,7 +7,7 @@ use rand::RngCore;
 use std::path::{Path, PathBuf};
 use zeroize::Zeroizing;
 
-use crate::security::seed;
+use crate::security::{fs_guard, seed};
 
 /// Error distintivo que el frontend reconoce para pedir la seed al usuario.
 pub const SEED_REQUIRED: &str = "SEED_REQUIRED";
@@ -93,8 +93,9 @@ pub fn save_user_wrap(
     data_key: &[u8; 32],
     master_key: &[u8; 32],
 ) -> Result<(), String> {
+    fs_guard::validate_user_id(user_id)?;
     let blob = wrap_key(data_key, master_key)?;
-    std::fs::write(user_wrap_path(app_dir, user_id), blob)
+    fs_guard::write_private(&user_wrap_path(app_dir, user_id), &blob)
         .map_err(|e| format!("Error guardando wrap de usuario: {}", e))
 }
 
@@ -106,7 +107,7 @@ pub fn save_master_wrap(
 ) -> Result<(), String> {
     let seed_key = seed::derive_key_from_seed(seed_phrase)?;
     let blob = wrap_key(data_key, &seed_key)?;
-    std::fs::write(master_wrap_path(app_dir), blob)
+    fs_guard::write_private(&master_wrap_path(app_dir), &blob)
         .map_err(|e| format!("Error guardando wrap master: {}", e))
 }
 
@@ -157,6 +158,7 @@ pub fn resolve_data_key(
     master_key: &[u8; 32],
     seed_phrase: Option<&str>,
 ) -> Result<Zeroizing<[u8; 32]>, String> {
+    fs_guard::validate_user_id(user_id)?;
     let user_path = user_wrap_path(app_dir, user_id);
 
     // 1. Fast path: wrap personal del usuario.

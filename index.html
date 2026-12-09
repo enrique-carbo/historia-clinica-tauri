@@ -5,22 +5,9 @@
     <link rel="icon" type="image/svg+xml" href="/fichio.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Fichio Care</title>
-    <script>
-      // Aplica el tema antes del primer paint (mismo criterio que
-      // useThemeStore: localStorage "fichio-theme" → prefers-color-scheme).
-      (function () {
-        try {
-          var t = localStorage.getItem("fichio-theme");
-          if (t !== "light" && t !== "dark") {
-            t = window.matchMedia("(prefers-color-scheme: light)").matches
-              ? "light"
-              : "dark";
-          }
-          if (t === "dark") document.documentElement.classList.add("dark");
-          document.documentElement.style.colorScheme = t;
-        } catch (e) {}
-      })();
-    </script>
+    <!-- Script externo (no inline): la CSP del webview usa script-src 'self'.
+         Es render-blocking a propósito para evitar el flash de tema. -->
+    <script src="/theme-bootstrap.js"></script>
   </head>
 
   <body>

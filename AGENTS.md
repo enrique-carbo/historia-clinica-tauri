@@ -9,15 +9,15 @@ El "porqué" del diseño vive en `README.md` y `docs/` — acá va lo operativo.
 
 ```bash
 cd src-tauri
-cargo test                    # baseline: 202 tests, 0 fallas
+cargo test                    # baseline: 216 tests, 0 fallas
 cargo clippy --all-targets    # baseline: 3 warnings, 0 errores
 cd .. && npx tsc --noEmit     # baseline: sin errores
-pnpm test                     # baseline: 143 tests, 0 fallas (vitest; Node >= 22.12)
+pnpm test                     # baseline: 144 tests, 0 fallas (vitest; Node >= 22.12)
 pnpm version:check            # tauri.conf.json = package.json = Cargo.toml
 ```
 
 - Perfiles Med/Vet: verificar también `FICHIO_PROFILE=vet cargo test`
-  (mismo baseline 202) — build.rs copia el schema del perfil a OUT_DIR;
+  (mismo baseline 216) — build.rs copia el schema del perfil a OUT_DIR;
   `pnpm build` / `pnpm build:vet:frontend` compilan cada lado del frontend.
 
 - Los 3 warnings de clippy son `too_many_arguments` aceptados en
@@ -58,7 +58,8 @@ pnpm version:check            # tauri.conf.json = package.json = Cargo.toml
     hacia atrás). Regenerar solo a mano: `docs/release.md`.
   - `src/db/migrations/mod.rs` — catálogo de migraciones.
   - `src/export/render.rs` — render del Markdown exportado (puro, sin I/O).
-  - `src/security/` — vault, crypto, seed, backup, data_key.
+  - `src/security/` — vault, crypto, seed, backup, data_key y `fs_guard`
+    (permisos 0700/0600 de archivos sensibles).
 - `profiles/{med,vet}/` — perfiles de producto Med/Vet (un core, dos
   builds). Cada perfil: `entity_schema.json` (**fuente única** del schema
   de entities: filiación del paciente) + `branding.json` (`app_name`).
@@ -118,8 +119,25 @@ pnpm version:check            # tauri.conf.json = package.json = Cargo.toml
   manda solo `subject_id`, sin diálogo. Updates mobile = tiendas, nunca updater.
 - **Sesión**: el `user_id` nunca se confía en lo que manda el frontend.
   Derivar con `require_session()` / `require_admin()` /
-  `require_admin_or_assistant()` (definidos en
-  `src-tauri/src/commands/admin_commands.rs`).
+  `require_admin_or_assistant()` / `require_staff()` (definidos en
+  `src-tauri/src/commands/admin_commands.rs`). `unlock_vault` **no recibe
+  `user_id`**: lo toma de la sesión de `login_user`, verifica `is_active` y
+  limpia las llaves previas antes de abrir la bóveda.
+- **Superficie clínica**: los commands de entries/entities/export exigen
+  `require_staff()` además de la DataKey. El rol `paciente` no lee ni
+  escribe datos clínicos aunque la DataKey haya quedado en RAM por una
+  sesión previa (defensa estructural + gate explícito).
+- **Permisos de archivos**: en Unix, el directorio de datos es `0700` y los
+  archivos sensibles (DB, wraps, vaults, exports) `0600`. Escribir con
+  `security::fs_guard::write_private` y crear directorios con
+  `ensure_private_dir`; para destinos externos elegidos por el usuario
+  (respaldos) usar la variante `*_best_effort`. `harden_existing` corre en
+  `init_db` para corregir instalaciones viejas. **Los exports son PHI en
+  claro**: no escribir .md de pacientes con `fs::write` directo.
+- **CSP**: `tauri.conf.json` define CSP estricta. No agregar scripts inline
+  (el bootstrap del tema vive en `public/theme-bootstrap.js`). Al tocar el
+  webview, probar el preview de solicitud (`srcdoc`), la impresión y el
+  export con la consola de DevTools abierta.
 - **Errores de commands**: todo `#[tauri::command]` devuelve
   `Result<_, CommandError>` (`src-tauri/src/error.rs`): el texto para el
   usuario **no viaja desde Rust**, viaja un código estable

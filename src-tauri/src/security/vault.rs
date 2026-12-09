@@ -1,3 +1,4 @@
+use crate::security::fs_guard;
 use aes_gcm::{
     aead::{Aead, KeyInit},
     Aes256Gcm, Key, Nonce,
@@ -33,6 +34,7 @@ struct VaultPayload {
 /// Lee o genera la sal del KDF para un usuario.
 /// La sal se guarda en `vault_{user_id}.salt` (no es secreta, solo única por usuario).
 fn get_or_create_kdf_salt(app_dir: &Path, user_id: &str) -> Result<SaltString, String> {
+    fs_guard::validate_user_id(user_id)?;
     let salt_path = app_dir.join(format!("vault_{}.salt", user_id));
 
     if salt_path.exists() {
@@ -41,7 +43,7 @@ fn get_or_create_kdf_salt(app_dir: &Path, user_id: &str) -> Result<SaltString, S
         SaltString::from_b64(salt_str.trim()).map_err(|e| format!("Sal corrupta: {}", e))
     } else {
         let salt = SaltString::generate(&mut OsRng);
-        fs::write(&salt_path, salt.as_str())
+        fs_guard::write_private(&salt_path, salt.as_str().as_bytes())
             .map_err(|e| format!("Error guardando sal del vault: {}", e))?;
         println!("🔧 [Vault] Nueva sal generada para usuario: {}", user_id);
         Ok(salt)
@@ -58,6 +60,7 @@ pub fn unlock_user_vault(
     user_id: &str,
     password: &str,
 ) -> Result<UnlockOutcome, String> {
+    fs_guard::validate_user_id(user_id)?;
     let vault_path = app_dir.join(format!("vault_{}.bin", user_id));
 
     let salt = get_or_create_kdf_salt(&app_dir, user_id)?;
@@ -108,7 +111,7 @@ pub fn unlock_user_vault(
         );
 
         let encrypted_data = encrypt_vault_data(&json_bytes, &master_key)?;
-        fs::write(&vault_path, encrypted_data)
+        fs_guard::write_private(&vault_path, &encrypted_data)
             .map_err(|e| format!("Error al crear el vault en disco: {}", e))?;
 
         println!(
@@ -136,6 +139,7 @@ pub fn change_vault_password(
     current_password: &str,
     new_password: &str,
 ) -> Result<Zeroizing<[u8; 32]>, String> {
+    fs_guard::validate_user_id(user_id)?;
     if new_password == current_password {
         return Err("La nueva contraseña debe ser distinta a la actual".to_string());
     }
@@ -162,7 +166,8 @@ pub fn change_vault_password(
 
     // 3. Re-cifrar y persistir (mismo payload: private_key intacta)
     let encrypted = encrypt_vault_data(&json_bytes, &new_master)?;
-    fs::write(&vault_path, encrypted).map_err(|e| format!("Error re-guardando vault: {}", e))?;
+    fs_guard::write_private(&vault_path, &encrypted)
+        .map_err(|e| format!("Error re-guardando vault: {}", e))?;
 
     println!("🔑 [Vault] Contraseña cambiada para: {}", user_id);
     Ok(new_master)
@@ -182,6 +187,7 @@ pub fn reset_user_vault(
     user_id: &str,
     new_password: &str,
 ) -> Result<ResetOutcome, String> {
+    fs_guard::validate_user_id(user_id)?;
     let vault_path = app_dir.join(format!("vault_{}.bin", user_id));
 
     let salt = get_or_create_kdf_salt(&app_dir, user_id)?;
@@ -200,7 +206,7 @@ pub fn reset_user_vault(
     );
 
     let encrypted = encrypt_vault_data(&json_bytes, &new_master)?;
-    fs::write(&vault_path, encrypted)
+    fs_guard::write_private(&vault_path, &encrypted)
         .map_err(|e| format!("Error guardando vault regenerado: {}", e))?;
 
     println!(

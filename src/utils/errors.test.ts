@@ -25,6 +25,12 @@ describe("formatError", () => {
     );
   });
 
+  it("traduce el gate de staff", () => {
+    expect(formatError({ code: "ERR_STAFF_REQUIRED" })).toBe(
+      "Esta acción requiere una cuenta de personal (no paciente).",
+    );
+  });
+
   it("interpola los parámetros del backend", () => {
     expect(
       formatError({ code: "ERR_PASSWORD_TOO_SHORT", params: { min: "10" } }),

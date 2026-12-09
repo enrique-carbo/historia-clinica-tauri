@@ -1,15 +1,16 @@
 use rusqlite::{Connection, Result};
-use std::fs;
 use std::path::PathBuf;
 
 use crate::db::migrations::run_migrations;
+use crate::security::fs_guard;
 
 /// Inicializa la base de datos local: abre SQLite, activa PRAGMAs y
 /// aplica las migraciones pendientes (`db::migrations`).
 pub fn init_db(app_dir: PathBuf) -> Result<Connection, String> {
-    // Asegurar que la carpeta de la app exista en el sistema de archivos del usuario
-    fs::create_dir_all(&app_dir)
-        .map_err(|e| format!("No se pudo crear el directorio de datos: {}", e))?;
+    // Asegurar que la carpeta de la app exista y quede 0700 (Unix): la DB,
+    // los wraps y los vaults no deben ser legibles por otros usuarios locales.
+    fs_guard::ensure_private_dir(&app_dir)
+        .map_err(|e| format!("No se pudo preparar el directorio de datos: {}", e))?;
 
     // Definir la ruta del archivo SQLite
     let db_path = app_dir.join("historia_clinica.db");
@@ -23,6 +24,9 @@ pub fn init_db(app_dir: PathBuf) -> Result<Connection, String> {
          PRAGMA journal_mode = WAL;",
     )
     .map_err(|e| format!("Error al activar PRAGMAs: {}", e))?;
+
+    // Corrige instalaciones viejas: dir 0700, DB/WAL/sidecars y exports 0600.
+    fs_guard::harden_existing(&app_dir);
 
     // Migraciones (schema_version via PRAGMA user_version)
     run_migrations(&mut conn)?;

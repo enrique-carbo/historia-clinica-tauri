@@ -64,6 +64,11 @@ el checklist.
      dir de datos redirigido: `XDG_DATA_HOME=/tmp/fichio-fresh <binario>`
      (Tauri respeta `XDG_DATA_HOME`; ahí arranca vacío → bootstrap del
      primer admin).
+   - **Permisos y CSP**: en Linux, `stat -c '%a %n'` sobre el dir de datos
+     (debe ser `700`) y sobre DB, wraps, vaults y exports (`600`). En la
+     app, abrir DevTools en un build de debug y confirmar que la consola no
+     muestra violaciones de CSP; probar preview/impresión de una solicitud
+     y un export completo.
 6. **Restore cruzado** (lo único destructivo y lo único que ningún test
    automático cubre de punta a punta): con el build **nuevo** instalado,
    restaurar un respaldo generado por la **release anterior**

@@ -21,6 +21,10 @@ pub const ERR_DB_NOT_INITIALIZED: &str = "ERR_DB_NOT_INITIALIZED";
 pub const ERR_SESSION_REQUIRED: &str = "ERR_SESSION_REQUIRED";
 pub const ERR_ADMIN_REQUIRED: &str = "ERR_ADMIN_REQUIRED";
 pub const ERR_ADMIN_OR_ASSISTANT_REQUIRED: &str = "ERR_ADMIN_OR_ASSISTANT_REQUIRED";
+/// La operación es clínica y el rol `paciente` no tiene acceso (no tiene
+/// DataKey por diseño; este gate lo hace explícito aun si la clave estuviera
+/// en RAM por una sesión previa).
+pub const ERR_STAFF_REQUIRED: &str = "ERR_STAFF_REQUIRED";
 
 // --- Autenticación ---
 pub const ERR_REGISTRATION_CLOSED: &str = "ERR_REGISTRATION_CLOSED";

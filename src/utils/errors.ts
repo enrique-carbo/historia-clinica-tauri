@@ -31,6 +31,8 @@ const MESSAGES: Record<string, string | ((params: Params) => string)> = {
   ERR_ADMIN_REQUIRED: "Esta acción requiere rol administrador.",
   ERR_ADMIN_OR_ASSISTANT_REQUIRED:
     "Esta acción requiere rol administrador o asistente.",
+  ERR_STAFF_REQUIRED:
+    "Esta acción requiere una cuenta de personal (no paciente).",
 
   // --- Autenticación ---
   ERR_REGISTRATION_CLOSED:

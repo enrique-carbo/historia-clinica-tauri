@@ -50,7 +50,6 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            commands::test_crypto_flow,
             commands::register_user,
             commands::login_user,
             commands::count_users,

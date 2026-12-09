@@ -16,7 +16,7 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use super::{
-    get_data_key, record_audit, require_admin_or_assistant, require_session, with_conn,
+    get_data_key, record_audit, require_admin_or_assistant, require_staff, with_conn,
 }; // ← Usar get_data_key
 
 pub type EntityData = HashMap<String, String>;
@@ -29,7 +29,7 @@ pub struct EntityCreated {
     pub blind_index_hex: String,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Debug)]
 pub struct EntityRecord {
     pub id: i64,
     pub external_id: Option<String>,
@@ -48,8 +48,9 @@ pub fn create_entity(
     schema: State<'_, SchemaConfig>,
 ) -> Result<EntityCreated, CommandError> {
     let data_key = get_data_key(&data_key_state)?; // ← Usar data_key
-    // Identidad desde la sesión: el user_id nunca se confía en el frontend.
-    let created_by = require_session(&session_state)?.user_id;
+    // Identidad desde la sesión y solo staff: el user_id nunca se confía en
+    // el frontend y un paciente no escribe fichas.
+    let created_by = require_staff(&session_state)?.user_id;
     schema.validate_entity_data(&entity_type, &data)?;
 
     let blind_index_field = schema.get_blind_index_field(&entity_type)?;
@@ -100,9 +101,11 @@ pub fn create_entity(
 #[tauri::command]
 pub fn get_entity(
     id: i64,
+    session_state: State<'_, SessionState>,
     db_state: State<'_, DbState>,
     data_key_state: State<'_, DataKey>, // ← Cambiar
 ) -> Result<EntityRecord, CommandError> {
+    require_staff(&session_state)?;
     let data_key = get_data_key(&data_key_state)?; // ← Usar data_key
 
     let record = with_conn(&db_state, |conn| {
@@ -139,9 +142,11 @@ pub fn get_entity(
 pub fn find_entity_by_blind_index(
     entity_type: String,
     dni: String,
+    session_state: State<'_, SessionState>,
     db_state: State<'_, DbState>,
     data_key_state: State<'_, DataKey>,
 ) -> Result<Option<i64>, CommandError> {
+    require_staff(&session_state)?;
     // El índice es HMAC con clave derivada de la DataKey: sin bóveda
     // abierta no hay clave con que calcularlo (mismo requisito que
     // `search_entities` y `create_entity`).
@@ -175,9 +180,11 @@ pub fn list_entities(
     entity_type: String,
     limit: i64,
     offset: i64,
+    session_state: State<'_, SessionState>,
     db_state: State<'_, DbState>,
     data_key_state: State<'_, DataKey>, // ← Cambiar
 ) -> Result<Vec<EntityRecord>, CommandError> {
+    require_staff(&session_state)?;
     let data_key = get_data_key(&data_key_state)?; // ← Usar data_key
 
     let rows = with_conn(&db_state, |conn| {
@@ -231,9 +238,11 @@ pub fn list_entities(
 pub fn search_entities(
     entity_type: String,
     query: String,
+    session_state: State<'_, SessionState>,
     db_state: State<'_, DbState>,
     data_key_state: State<'_, DataKey>, // ← Cambiar
 ) -> Result<Vec<EntityRecord>, CommandError> {
+    require_staff(&session_state)?;
     let data_key = get_data_key(&data_key_state)?; // ← Usar data_key
 
     let rows = with_conn(&db_state, |conn| {
@@ -303,8 +312,8 @@ pub fn update_entity(
     schema: State<'_, SchemaConfig>,
 ) -> Result<(), CommandError> {
     let data_key = get_data_key(&data_key_state)?;
-    // Solo autenticación: created_by_user_id conserva al creador original.
-    require_session(&session_state)?;
+    // Solo staff: created_by_user_id conserva al creador original.
+    require_staff(&session_state)?;
 
     // 1. Validar que la entidad existe y obtener su tipo
     let entity_type = with_conn(&db_state, |conn| {
@@ -478,7 +487,7 @@ pub fn get_entity_access(
 mod tests {
     use super::*;
     use crate::db::database::init_db;
-    use crate::error::{ERR_ADMIN_OR_ASSISTANT_REQUIRED, ERR_VAULT_LOCKED};
+    use crate::error::{ERR_ADMIN_OR_ASSISTANT_REQUIRED, ERR_STAFF_REQUIRED, ERR_VAULT_LOCKED};
     use crate::types::SessionUser;
     use std::sync::Mutex;
     use tauri::Manager;
@@ -664,6 +673,44 @@ mod tests {
     }
 
     #[test]
+    fn test_clinical_entity_reads_require_staff() {
+        let env = setup("paciente");
+        // Aun con DataKey en RAM (sesión previa), el rol paciente no lee.
+        env.app
+            .manage(DataKey(Mutex::new(Some(Zeroizing::new([7u8; 32])))));
+
+        let err = get_entity(
+            env.entity_id,
+            env.app.state::<SessionState>(),
+            env.app.state::<DbState>(),
+            env.app.state::<DataKey>(),
+        )
+        .expect_err("paciente no lee fichas");
+        assert_eq!(err.code, ERR_STAFF_REQUIRED, "err: {}", err);
+
+        let err = list_entities(
+            "patient".into(),
+            10,
+            0,
+            env.app.state::<SessionState>(),
+            env.app.state::<DbState>(),
+            env.app.state::<DataKey>(),
+        )
+        .expect_err("paciente no lista fichas");
+        assert_eq!(err.code, ERR_STAFF_REQUIRED, "err: {}", err);
+
+        let err = find_entity_by_blind_index(
+            "patient".into(),
+            "12345678".into(),
+            env.app.state::<SessionState>(),
+            env.app.state::<DbState>(),
+            env.app.state::<DataKey>(),
+        )
+        .expect_err("paciente no busca por DNI");
+        assert_eq!(err.code, ERR_STAFF_REQUIRED, "err: {}", err);
+    }
+
+    #[test]
     fn test_find_entity_by_blind_index_requires_open_vault() {
         let env = setup("administrador");
         let key = [7u8; 32];
@@ -683,6 +730,7 @@ mod tests {
         let err = find_entity_by_blind_index(
             "patient".into(),
             "12.345.678".into(),
+            env.app.state::<SessionState>(),
             env.app.state::<DbState>(),
             env.app.state::<DataKey>(),
         )
@@ -695,6 +743,7 @@ mod tests {
         let found = find_entity_by_blind_index(
             "patient".into(),
             "12.345.678".into(),
+            env.app.state::<SessionState>(),
             env.app.state::<DbState>(),
             env.app.state::<DataKey>(),
         )
@@ -707,6 +756,7 @@ mod tests {
         let wrong_key = find_entity_by_blind_index(
             "patient".into(),
             "12.345.678".into(),
+            env.app.state::<SessionState>(),
             env.app.state::<DbState>(),
             env.app.state::<DataKey>(),
         )
