@@ -36,6 +36,11 @@ pub const MIGRATIONS: &[Migration] = &[
         description: "auditoría: cadena de hashes + triggers append-only",
         up: v003_audit_chain,
     },
+    Migration {
+        version: 4,
+        description: "entities: updated_at/updated_by para trazabilidad de filiación",
+        up: v004_entity_update_metadata,
+    },
 ];
 
 /// v001: esquema inicial completo (movido desde init_db sin cambios).
@@ -303,6 +308,27 @@ fn v003_audit_chain(conn: &Connection) -> Result<(), String> {
     Ok(())
 }
 
+/// v004: trazabilidad de la filiación. `updated_at` se normaliza a UTC con
+/// `Z` (parseable por el frontend); las filas viejas toman `created_at` y
+/// `created_by_user_id`.
+fn v004_entity_update_metadata(conn: &Connection) -> Result<(), String> {
+    conn.execute_batch(
+        "ALTER TABLE entities ADD COLUMN updated_at TEXT NOT NULL DEFAULT '';
+         ALTER TABLE entities ADD COLUMN updated_by_user_id TEXT;",
+    )
+    .map_err(|e| format!("No se pudieron agregar columnas de actualización: {}", e))?;
+
+    conn.execute(
+        "UPDATE entities
+         SET updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', created_at),
+             updated_by_user_id = created_by_user_id;",
+        [],
+    )
+    .map_err(|e| format!("No se pudo backfillear updated_at/updated_by: {}", e))?;
+
+    Ok(())
+}
+
 pub fn run_migrations(conn: &mut Connection) -> Result<u32, String> {
     run_migrations_with(conn, MIGRATIONS)
 }
@@ -393,6 +419,32 @@ mod tests {
         )
         .unwrap()
             > 0
+    }
+
+    #[test]
+    fn v004_backfillea_updated_at_y_updated_by() {
+        let mut conn = open_mem();
+        run_migrations_with(&mut conn, &MIGRATIONS[..3]).unwrap();
+
+        conn.execute(
+            "INSERT INTO entities
+                (entity_type, created_by_user_id, enc_data_blob, created_at)
+             VALUES ('patient', 'u', x'00', '2026-01-02 03:04:05')",
+            [],
+        )
+        .unwrap();
+
+        run_migrations_with(&mut conn, &MIGRATIONS[..4]).unwrap();
+
+        let (updated_at, updated_by): (String, Option<String>) = conn
+            .query_row(
+                "SELECT updated_at, updated_by_user_id FROM entities",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(updated_at, "2026-01-02T03:04:05Z");
+        assert_eq!(updated_by.as_deref(), Some("u"));
     }
 
     #[test]

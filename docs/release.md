@@ -81,6 +81,11 @@ el checklist.
      verificada”. En una copia de la DB, dropear `audit_log_no_update`,
      alterar un `detail` y reabrir: el panel debe marcar el evento roto
      (no usar la DB real de producción).
+   - **Filiación**: crear un paciente, editar un campo y confirmar que el
+     encabezado muestra “Última modificación” con el usuario correcto y que
+     Auditoría registra `entity_updated` con nombres de campos. Editar el
+     DNI a uno existente debe mostrar el error de duplicado y no pisar la
+     ficha.
 6. **Restore cruzado** (lo único destructivo y lo único que ningún test
    automático cubre de punta a punta): con el build **nuevo** instalado,
    restaurar un respaldo generado por la **release anterior**

@@ -14,7 +14,7 @@
 | `professional_profiles` | Perfil profesional + llave pública Ed25519 vigente | FK → `users(id)` |
 | `signing_keys` | **Histórico de llaves de firma** (`valid_from`/`valid_to`, `valid_to NULL` = vigente) — preserva la verificación de entries tras resets/rotaciones | FK → `users(id)` |
 | `audit_log` | Registro de acciones sensibles y accesos; cadena de hashes (`prev_hash`/`hash`) y append-only | FK → `users(id)` ×2 (actor, target) |
-| `entities` | Entidades genéricas (filiación de pacientes) | PK `id INTEGER` |
+| `entities` | Entidades genéricas (filiación de pacientes), con `updated_at`/`updated_by_user_id` para trazabilidad | PK `id INTEGER` |
 | `entries` | Entries clínicas inmutables (append-only) — único sistema clínico | FK → `entities(id)`, FK → `users(id)` |
 | `entity_keys` | Claves de datos por entidad-usuario (telemedicina) | FK → `entities(id)` |
 | `sync_queue` | Cola FIFO de sincronización | Reemplaza `is_synced` |
@@ -64,6 +64,22 @@ los triggers `audit_log_no_update`/`audit_log_no_delete` (append-only).
 `verify_audit_chain` recorre la cadena y reporta el primer evento roto; el
 panel de Auditoría muestra el estado. El truncamiento por el final se
 detecta con el ancla firmada de los respaldos (fase 2.3).
+
+### Filiación (`entities`) — v004
+
+La migración v004 agrega `updated_at` (UTC con `Z`) y
+`updated_by_user_id`; las filas viejas toman `created_at` y
+`created_by_user_id`. `update_entity`:
+
+1. setea `updated_at`/`updated_by_user_id` desde la sesión;
+2. audita `entity_updated` con `entity_id` y la lista de **nombres** de
+   campos que cambiaron (nunca valores; la comparación desencripta el blob
+   anterior en RAM);
+3. recalcula el `blind_index` si el payload trae el campo de identidad
+   (misma normalización que el alta: alfanumérico en mayúsculas);
+4. si el índice nuevo choca con otra ficha, devuelve
+   `ERR_DUPLICATE_PATIENT` y **no** pisa la fila (update + auditoría van en
+   una transacción).
 
 ## Arquitectura de Template (v1)
 

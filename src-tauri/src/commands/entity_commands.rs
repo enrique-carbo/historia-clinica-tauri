@@ -1,7 +1,7 @@
 use crate::core::api::decrypt_entity_blob;
 use crate::db::config_schema::SchemaConfig;
 use crate::error::{
-    CommandError, ERR_BLIND_INDEX_FIELD_MISSING,
+    CommandError, ERR_BLIND_INDEX_FIELD_MISSING, ERR_DUPLICATE_PATIENT,
     ERR_ENTITY_NOT_FOUND, ERR_NOT_PATIENT_ENTITY, ERR_PATIENT_ACCESS_EXISTS,
     ERR_PASSWORD_TOO_SHORT, ERR_USERNAME_EMPTY, ERR_USERNAME_TAKEN,
 };
@@ -21,7 +21,7 @@ use super::{
 
 pub type EntityData = HashMap<String, String>;
 
-#[derive(Serialize)]
+#[derive(Serialize, Debug)]
 pub struct EntityCreated {
     pub id: i64,
     pub external_id: String,
@@ -36,6 +36,42 @@ pub struct EntityRecord {
     pub entity_type: String,
     pub data: EntityData,
     pub created_at: String,
+    pub updated_at: String,
+    pub updated_by_user_id: Option<String>,
+    pub updated_by_username: Option<String>,
+}
+
+/// Misma normalización que usa el alta: alfanumérico en mayúsculas.
+fn normalize_identity_doc(value: &str) -> String {
+    value
+        .chars()
+        .filter(|c| c.is_alphanumeric())
+        .collect::<String>()
+        .to_uppercase()
+}
+
+/// Índice ciego del documento si el campo de identidad viene en el payload.
+/// `None` = el update no trae ese campo; se conserva el índice anterior.
+fn blind_index_for(
+    schema: &SchemaConfig,
+    entity_type: &str,
+    data: &EntityData,
+    data_key: &[u8; 32],
+) -> Result<Option<String>, CommandError> {
+    let field = schema.get_blind_index_field(entity_type)?;
+    Ok(data
+        .get(&field)
+        .map(|value| crypto::generate_blind_index(&normalize_identity_doc(value), data_key)))
+}
+
+/// UNIQUE de `entities.blind_index` → error de producto, no interno.
+fn map_entity_write_error(err: rusqlite::Error) -> CommandError {
+    let text = err.to_string();
+    if text.contains("UNIQUE constraint failed: entities.blind_index") {
+        CommandError::new(ERR_DUPLICATE_PATIENT)
+    } else {
+        CommandError::internal(text)
+    }
 }
 
 #[tauri::command]
@@ -54,18 +90,15 @@ pub fn create_entity(
     schema.validate_entity_data(&entity_type, &data)?;
 
     let blind_index_field = schema.get_blind_index_field(&entity_type)?;
-    let dni: String = data
+    let blind_index = data
         .get(&blind_index_field)
+        .map(|value| {
+            crypto::generate_blind_index(&normalize_identity_doc(value), &data_key)
+        })
         .ok_or_else(|| {
             CommandError::new(ERR_BLIND_INDEX_FIELD_MISSING)
                 .with_param("field", &blind_index_field)
-        })?
-        .chars()
-        .filter(|c| c.is_alphanumeric())
-        .collect::<String>()
-        .to_uppercase();
-
-    let blind_index = crypto::generate_blind_index(&dni, &data_key);
+        })?;
     let blind_index_hex = blind_index.clone();
 
     // Cifrar campos con DataKey (compartida)
@@ -82,12 +115,37 @@ pub fn create_entity(
     let external_id = Uuid::new_v4().to_string();
 
     let entity_id = with_conn(&db_state, |conn| {
-        conn.execute(
-            "INSERT INTO entities (external_id, entity_type, created_by_user_id, blind_index, enc_data_blob, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, datetime('now'))",
-            params![external_id, entity_type, created_by, blind_index, enc_data_json],
-        ).map_err(|e| e.to_string())?;
-        Ok(conn.last_insert_rowid())
+        let tx = conn
+            .unchecked_transaction()
+            .map_err(|e| CommandError::internal(format!("No se pudo iniciar transacción: {}", e)))?;
+
+        tx.execute(
+            "INSERT INTO entities
+                (external_id, entity_type, created_by_user_id, blind_index,
+                 enc_data_blob, created_at, updated_at, updated_by_user_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, datetime('now'),
+                     strftime('%Y-%m-%dT%H:%M:%SZ','now'), ?3)",
+            params![
+                &external_id,
+                &entity_type,
+                &created_by,
+                &blind_index,
+                &enc_data_json
+            ],
+        )
+        .map_err(map_entity_write_error)?;
+
+        let id = tx.last_insert_rowid();
+        record_audit(
+            &tx,
+            &created_by,
+            "entity_created",
+            None,
+            &format!("entity_id={} entity_type={}", id, entity_type),
+        )?;
+        tx.commit()
+            .map_err(|e| CommandError::internal(format!("No se pudo confirmar el alta: {}", e)))?;
+        Ok(id)
     })?;
 
     Ok(EntityCreated {
@@ -110,23 +168,41 @@ pub fn get_entity(
 
     let record = with_conn(&db_state, |conn| {
         let mut stmt = conn
-            .prepare("SELECT external_id, entity_type, enc_data_blob, created_at FROM entities WHERE id = ?1")
+            .prepare(
+                "SELECT e.external_id, e.entity_type, e.enc_data_blob, e.created_at,
+                        e.updated_at, e.updated_by_user_id, u.username
+                 FROM entities e
+                 LEFT JOIN users u ON u.id = e.updated_by_user_id
+                 WHERE e.id = ?1",
+            )
             .map_err(|e| e.to_string())?;
 
         let row = stmt
             .query_row(params![id], |row| {
-                let external_id: Option<String> = row.get(0)?;
-                let entity_type: String = row.get(1)?;
-                let enc_data_blob: Vec<u8> = row.get(2)?;
-                let created_at: String = row.get(3)?;
-                Ok((external_id, entity_type, enc_data_blob, created_at))
+                Ok((
+                    row.get::<_, Option<String>>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, Vec<u8>>(2)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, String>(4)?,
+                    row.get::<_, Option<String>>(5)?,
+                    row.get::<_, Option<String>>(6)?,
+                ))
             })
             .map_err(|e| e.to_string())?;
 
         Ok(row)
     })?;
 
-    let (external_id, entity_type, enc_data_blob, created_at) = record;
+    let (
+        external_id,
+        entity_type,
+        enc_data_blob,
+        created_at,
+        updated_at,
+        updated_by_user_id,
+        updated_by_username,
+    ) = record;
     let data = decrypt_entity_blob(&enc_data_blob, &data_key)?;
 
     Ok(EntityRecord {
@@ -135,6 +211,9 @@ pub fn get_entity(
         entity_type,
         data,
         created_at,
+        updated_at,
+        updated_by_user_id,
+        updated_by_username,
     })
 }
 
@@ -153,11 +232,7 @@ pub fn find_entity_by_blind_index(
     let data_key = get_data_key(&data_key_state)?;
     // Normalización en Rust: quita todo lo que no sea alfanumérico y pone en mayúsculas
     // Esto compatibiliza con formatos internacionales: "12.345.678", "12345678", "12345678A"
-    let dni_normalized: String = dni
-        .chars()
-        .filter(|c| c.is_alphanumeric())
-        .collect::<String>()
-        .to_uppercase();
+    let dni_normalized = normalize_identity_doc(&dni);
     let blind_index = crypto::generate_blind_index(&dni_normalized, &data_key);
 
     let found_id = with_conn(&db_state, |conn| {
@@ -190,11 +265,13 @@ pub fn list_entities(
     let rows = with_conn(&db_state, |conn| {
         let mut stmt = conn
             .prepare(
-                "SELECT id, external_id, entity_type, blind_index, enc_data_blob, created_at
-             FROM entities
-             WHERE entity_type = ?1
-             ORDER BY created_at DESC
-             LIMIT ?2 OFFSET ?3",
+                "SELECT e.id, e.external_id, e.entity_type, e.enc_data_blob,
+                        e.created_at, e.updated_at, e.updated_by_user_id, u.username
+                 FROM entities e
+                 LEFT JOIN users u ON u.id = e.updated_by_user_id
+                 WHERE e.entity_type = ?1
+                 ORDER BY e.created_at DESC
+                 LIMIT ?2 OFFSET ?3",
             )
             .map_err(|e| e.to_string())?;
 
@@ -204,9 +281,11 @@ pub fn list_entities(
                     row.get::<_, i64>(0)?,
                     row.get::<_, Option<String>>(1)?,
                     row.get::<_, String>(2)?,
-                    row.get::<_, Option<String>>(3)?,
-                    row.get::<_, Vec<u8>>(4)?,
+                    row.get::<_, Vec<u8>>(3)?,
+                    row.get::<_, String>(4)?,
                     row.get::<_, String>(5)?,
+                    row.get::<_, Option<String>>(6)?,
+                    row.get::<_, Option<String>>(7)?,
                 ))
             })
             .map_err(|e| e.to_string())?;
@@ -219,7 +298,17 @@ pub fn list_entities(
     })?;
 
     let mut entities = Vec::new();
-    for (id, external_id, entity_type, _, enc_data_blob, created_at) in rows {
+    for (
+        id,
+        external_id,
+        entity_type,
+        enc_data_blob,
+        created_at,
+        updated_at,
+        updated_by_user_id,
+        updated_by_username,
+    ) in rows
+    {
         let data = decrypt_entity_blob(&enc_data_blob, &data_key)?; // ← Usar data_key
 
         entities.push(EntityRecord {
@@ -228,6 +317,9 @@ pub fn list_entities(
             entity_type,
             data,
             created_at,
+            updated_at,
+            updated_by_user_id,
+            updated_by_username,
         });
     }
 
@@ -248,11 +340,13 @@ pub fn search_entities(
     let rows = with_conn(&db_state, |conn| {
         let mut stmt = conn
             .prepare(
-                "SELECT id, external_id, entity_type, blind_index, enc_data_blob, created_at
-             FROM entities
-             WHERE entity_type = ?1
-             ORDER BY created_at DESC
-             LIMIT 200",
+                "SELECT e.id, e.external_id, e.entity_type, e.enc_data_blob,
+                        e.created_at, e.updated_at, e.updated_by_user_id, u.username
+                 FROM entities e
+                 LEFT JOIN users u ON u.id = e.updated_by_user_id
+                 WHERE e.entity_type = ?1
+                 ORDER BY e.created_at DESC
+                 LIMIT 200",
             )
             .map_err(|e| e.to_string())?;
 
@@ -262,9 +356,11 @@ pub fn search_entities(
                     row.get::<_, i64>(0)?,
                     row.get::<_, Option<String>>(1)?,
                     row.get::<_, String>(2)?,
-                    row.get::<_, Option<String>>(3)?,
-                    row.get::<_, Vec<u8>>(4)?,
+                    row.get::<_, Vec<u8>>(3)?,
+                    row.get::<_, String>(4)?,
                     row.get::<_, String>(5)?,
+                    row.get::<_, Option<String>>(6)?,
+                    row.get::<_, Option<String>>(7)?,
                 ))
             })
             .map_err(|e| e.to_string())?;
@@ -277,7 +373,17 @@ pub fn search_entities(
     })?;
 
     let mut matches = Vec::new();
-    for (id, external_id, entity_type, _blind_index, enc_data_blob, created_at) in rows {
+    for (
+        id,
+        external_id,
+        entity_type,
+        enc_data_blob,
+        created_at,
+        updated_at,
+        updated_by_user_id,
+        updated_by_username,
+    ) in rows
+    {
         let data = decrypt_entity_blob(&enc_data_blob, &data_key)?; // ← Usar data_key
 
         let mut found = false;
@@ -295,6 +401,9 @@ pub fn search_entities(
                 entity_type,
                 data,
                 created_at,
+                updated_at,
+                updated_by_user_id,
+                updated_by_username,
             });
         }
     }
@@ -312,15 +421,17 @@ pub fn update_entity(
     schema: State<'_, SchemaConfig>,
 ) -> Result<(), CommandError> {
     let data_key = get_data_key(&data_key_state)?;
-    // Solo staff: created_by_user_id conserva al creador original.
-    require_staff(&session_state)?;
+    // Identidad de la sesión para `updated_by_user_id`; created_by conserva
+    // al creador original.
+    let actor = require_staff(&session_state)?;
 
-    // 1. Validar que la entidad existe y obtener su tipo
-    let entity_type = with_conn(&db_state, |conn| {
+    // 1. Validar que la entidad existe y leer el blob anterior (para auditar
+    //    qué campos cambiaron, no sus valores).
+    let (entity_type, old_blob) = with_conn(&db_state, |conn| {
         conn.query_row(
-            "SELECT entity_type FROM entities WHERE id = ?1",
+            "SELECT entity_type, enc_data_blob FROM entities WHERE id = ?1",
             params![id],
-            |row| row.get::<_, String>(0),
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, Vec<u8>>(1)?)),
         )
         .map_err(|e| {
             if e.to_string().contains("QueryReturnedNoRows") {
@@ -331,8 +442,29 @@ pub fn update_entity(
         })
     })?;
 
-    // 2. Validar los datos contra el schema (opcional pero recomendado)
+    // 2. Validar los datos contra el schema
     schema.validate_entity_data(&entity_type, &data)?;
+
+    let old_data = decrypt_entity_blob(&old_blob, &data_key)?;
+    let blind_index = blind_index_for(&schema, &entity_type, &data, &data_key)?;
+
+    let mut changed: Vec<String> = data
+        .iter()
+        .filter(|(key, value)| old_data.get(*key) != Some(*value))
+        .map(|(key, _)| key.clone())
+        .collect();
+    for key in old_data.keys() {
+        if !data.contains_key(key) {
+            changed.push(key.clone());
+        }
+    }
+    changed.sort();
+    changed.dedup();
+    let changed_fields = if changed.is_empty() {
+        "-".to_string()
+    } else {
+        changed.join(",")
+    };
 
     // 3. Cifrar los nuevos datos con DataKey (mismo patrón que create_entity)
     let mut encrypted_fields: HashMap<String, String> = HashMap::new();
@@ -342,17 +474,45 @@ pub fn update_entity(
         encrypted_fields.insert(field_name.clone(), combined);
     }
 
-    // 4. Serializar a JSON
     let enc_data_json =
         serde_json::to_vec(&encrypted_fields).map_err(|e| format!("Error serializando: {}", e))?;
 
-    // 5. Actualizar en SQLite
+    // 4. Update + auditoría en una transacción.
     with_conn(&db_state, |conn| {
-        conn.execute(
-            "UPDATE entities SET enc_data_blob = ? WHERE id = ?",
-            params![enc_data_json, id],
+        let tx = conn
+            .unchecked_transaction()
+            .map_err(|e| CommandError::internal(format!("No se pudo iniciar transacción: {}", e)))?;
+
+        tx.execute(
+            "UPDATE entities
+             SET enc_data_blob = ?1,
+                 blind_index = COALESCE(?2, blind_index),
+                 updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now'),
+                 updated_by_user_id = ?3
+             WHERE id = ?4",
+            params![
+                &enc_data_json,
+                blind_index.as_deref(),
+                &actor.user_id,
+                id
+            ],
         )
-        .map_err(|e| format!("Error actualizando entidad: {}", e))?;
+        .map_err(map_entity_write_error)?;
+
+        if tx.changes() == 0 {
+            return Err(CommandError::new(ERR_ENTITY_NOT_FOUND));
+        }
+
+        record_audit(
+            &tx,
+            &actor.user_id,
+            "entity_updated",
+            None,
+            &format!("entity_id={} fields={}", id, changed_fields),
+        )?;
+        tx.commit().map_err(|e| {
+            CommandError::internal(format!("No se pudo confirmar la actualización: {}", e))
+        })?;
         Ok(())
     })
 }
@@ -487,10 +647,14 @@ pub fn get_entity_access(
 mod tests {
     use super::*;
     use crate::db::database::init_db;
-    use crate::error::{ERR_ADMIN_OR_ASSISTANT_REQUIRED, ERR_STAFF_REQUIRED, ERR_VAULT_LOCKED};
+    use crate::error::{
+        ERR_ADMIN_OR_ASSISTANT_REQUIRED, ERR_DUPLICATE_PATIENT, ERR_STAFF_REQUIRED,
+        ERR_VAULT_LOCKED,
+    };
     use crate::types::SessionUser;
     use std::sync::Mutex;
     use tauri::Manager;
+    use tempfile::TempDir;
 
     struct AccessEnv {
         app: tauri::App<tauri::test::MockRuntime>,
@@ -805,5 +969,204 @@ mod tests {
         .unwrap()
         .expect("sigue visible");
         assert!(!inactive.is_active);
+    }
+
+    // --- create/update: metadata de actualización, auditoría y blind index ---
+
+    struct ClinicalEnv {
+        app: tauri::App<tauri::test::MockRuntime>,
+        _dir: TempDir,
+    }
+
+    fn setup_clinical(role: &str) -> ClinicalEnv {
+        let dir = TempDir::new().unwrap();
+        let conn = init_db(dir.path().to_path_buf()).unwrap();
+        let now = chrono::Utc::now().to_rfc3339();
+        conn.execute(
+            "INSERT INTO users (id, username, password_hash, role, created_at)
+             VALUES ('actor-1', 'actor.test', 'hash', ?1, ?2)",
+            params![role, &now],
+        )
+        .unwrap();
+
+        let app = tauri::test::mock_app();
+        app.manage(DbState(Mutex::new(Some(conn))));
+        app.manage(SessionState(Mutex::new(Some(SessionUser {
+            user_id: "actor-1".into(),
+            username: "actor.test".into(),
+            role: role.into(),
+        }))));
+        app.manage(DataKey(Mutex::new(Some(Zeroizing::new([7u8; 32])))));
+        app.manage(crate::db::config_schema::from_embedded().expect("schema"));
+
+        ClinicalEnv { app, _dir: dir }
+    }
+
+    fn qc<T>(env: &ClinicalEnv, f: impl FnOnce(&rusqlite::Connection) -> T) -> T {
+        let state = env.app.state::<DbState>();
+        let guard = state.0.lock().unwrap();
+        f(guard.as_ref().unwrap())
+    }
+
+    /// Datos válidos para el perfil activo (Med o Vet): llena todos los
+    /// campos del schema para no acoplarse a los nombres de un perfil.
+    fn patient_data(env: &ClinicalEnv, dni: &str) -> EntityData {
+        let schema = env.app.state::<SchemaConfig>();
+        let mut data = HashMap::new();
+        for (name, _) in schema.field_labels("patient").expect("patient schema") {
+            data.insert(name, "x".to_string());
+        }
+        let blind_field = schema
+            .get_blind_index_field("patient")
+            .expect("blind index field");
+        data.insert(blind_field, dni.to_string());
+        data
+    }
+
+    fn create_patient(env: &ClinicalEnv, dni: &str) -> EntityCreated {
+        create_entity(
+            "patient".to_string(),
+            patient_data(env, dni),
+            env.app.state::<SessionState>(),
+            env.app.state::<DbState>(),
+            env.app.state::<DataKey>(),
+            env.app.state::<SchemaConfig>(),
+        )
+        .expect("create patient")
+    }
+
+    #[test]
+    fn test_create_and_update_entity_tracks_metadata_and_blind_index() {
+        let env = setup_clinical("profesional");
+        let created = create_patient(&env, "12.345.678");
+        let schema = env.app.state::<SchemaConfig>();
+        let blind_field = schema.get_blind_index_field("patient").unwrap();
+        let other_field = schema
+            .field_labels("patient")
+            .unwrap()
+            .into_iter()
+            .map(|(name, _)| name)
+            .find(|name| name != &blind_field)
+            .expect("otro campo");
+
+        let old_idx: String = qc(&env, |conn| {
+            conn.query_row(
+                "SELECT blind_index FROM entities WHERE id = ?1",
+                params![created.id],
+                |r| r.get(0),
+            )
+            .unwrap()
+        });
+
+        let mut data = patient_data(&env, "87.654.321");
+        data.insert(other_field.clone(), "nuevo".to_string());
+        update_entity(
+            created.id,
+            data,
+            env.app.state::<SessionState>(),
+            env.app.state::<DbState>(),
+            env.app.state::<DataKey>(),
+            env.app.state::<SchemaConfig>(),
+        )
+        .expect("update");
+
+        let record = get_entity(
+            created.id,
+            env.app.state::<SessionState>(),
+            env.app.state::<DbState>(),
+            env.app.state::<DataKey>(),
+        )
+        .expect("get");
+        assert_eq!(
+            record.data.get(&blind_field).map(String::as_str),
+            Some("87.654.321")
+        );
+        assert_eq!(record.updated_by_user_id.as_deref(), Some("actor-1"));
+        assert_eq!(record.updated_by_username.as_deref(), Some("actor.test"));
+        assert!(!record.updated_at.is_empty());
+
+        let new_idx: String = qc(&env, |conn| {
+            conn.query_row(
+                "SELECT blind_index FROM entities WHERE id = ?1",
+                params![created.id],
+                |r| r.get(0),
+            )
+            .unwrap()
+        });
+        assert_ne!(old_idx, new_idx);
+        assert_eq!(
+            new_idx,
+            crypto::generate_blind_index("87654321", &[7u8; 32])
+        );
+
+        let (action, detail): (String, String) = qc(&env, |conn| {
+            conn.query_row(
+                "SELECT action, detail FROM audit_log ORDER BY id DESC LIMIT 1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap()
+        });
+        assert_eq!(action, "entity_updated");
+        assert!(detail.contains("fields="), "detail: {}", detail);
+        assert!(detail.contains(blind_field.as_str()), "detail: {}", detail);
+        assert!(
+            !detail.contains("87.654.321"),
+            "la auditoría no debe guardar valores: {}",
+            detail
+        );
+    }
+
+    #[test]
+    fn test_update_entity_rejects_duplicate_dni_and_keeps_previous_data() {
+        let env = setup_clinical("profesional");
+        let _a = create_patient(&env, "11111111");
+        let b = create_patient(&env, "22222222");
+        let blind_field = env
+            .app
+            .state::<SchemaConfig>()
+            .get_blind_index_field("patient")
+            .unwrap();
+
+        let err = update_entity(
+            b.id,
+            patient_data(&env, "11111111"),
+            env.app.state::<SessionState>(),
+            env.app.state::<DbState>(),
+            env.app.state::<DataKey>(),
+            env.app.state::<SchemaConfig>(),
+        )
+        .expect_err("DNI duplicado");
+        assert_eq!(err.code, ERR_DUPLICATE_PATIENT, "err: {}", err);
+
+        let record = get_entity(
+            b.id,
+            env.app.state::<SessionState>(),
+            env.app.state::<DbState>(),
+            env.app.state::<DataKey>(),
+        )
+        .unwrap();
+        assert_eq!(
+            record.data.get(&blind_field).map(String::as_str),
+            Some("22222222"),
+            "el update fallido no debe pisar la ficha"
+        );
+    }
+
+    #[test]
+    fn test_create_entity_rejects_duplicate_dni() {
+        let env = setup_clinical("profesional");
+        let _first = create_patient(&env, "33333333");
+
+        let err = create_entity(
+            "patient".to_string(),
+            patient_data(&env, "33333333"),
+            env.app.state::<SessionState>(),
+            env.app.state::<DbState>(),
+            env.app.state::<DataKey>(),
+            env.app.state::<SchemaConfig>(),
+        )
+        .expect_err("DNI duplicado en alta");
+        assert_eq!(err.code, ERR_DUPLICATE_PATIENT, "err: {}", err);
     }
 }

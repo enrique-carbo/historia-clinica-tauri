@@ -210,6 +210,8 @@ Pestaña **Paciente** (profesionales) o **Admisión de Pacientes**
    corresponde — el grupo **Responsable - Tutor**. *En Fichio Vet los
    campos son otros: ver [§13](#13-diferencias-de-fichio-vet).*
 3. **"Crear y Cifrar"** → aparece `✅ Creado: ID=…`.
+   Si el documento ya pertenece a otra ficha, la app **no crea un
+   duplicado**: te avisa y te sugiere buscarla en el padrón.
 
 ### Editar o seleccionar
 
@@ -218,7 +220,10 @@ Pestaña **Paciente** (profesionales) o **Admisión de Pacientes**
   Queda además activo para la Historia Clínica y las Entries.
 - ✏️ **"Editar"** (arriba a la derecha de la ficha): carga el formulario →
   cambios → **"Guardar Cambios"** (o **"Cancelar Edición"**, que vuelve a
-  la ficha de solo lectura).
+  la ficha de solo lectura). Al guardar queda registrado **quién y cuándo**
+  modificó la ficha (el cambio aparece en Auditoría con los nombres de los
+  campos, sin valores). Si cambiás el **DNI**, la app actualiza el índice
+  de búsqueda; si ya existe en otra ficha, rechaza el cambio.
 - **"➕ Nuevo"** (arriba del listado): formulario en blanco para dar de
   alta otro paciente — también sale de una edición en curso.
 
@@ -295,7 +300,8 @@ Pestaña **Historia Clínica** — vista unificada del paciente seleccionado.
 
 - **Izquierda**: buscador de pacientes **"Buscar por nombre, DNI /
   Documento o teléfono..."** (elegí acá a quién mirar).
-- **Encabezado del paciente**: nombre, documento, edad, y al desplegar los datos
+- **Encabezado del paciente**: nombre, documento, edad, la **última
+  modificación** (fecha y usuario que la guardó) y, al desplegar, los datos
   de contacto (teléfono, correo, dirección, seguro/afiliado, tutor…).
 - **⚠️ Alergias** (siempre visible): lista las alergias registradas con su
   severidad y quién la firmó — **"Ninguna registrada"** en verde si no hay.

@@ -43,6 +43,12 @@ describe("formatError", () => {
     );
   });
 
+  it("explica el documento duplicado", () => {
+    expect(formatError({ code: "ERR_DUPLICATE_PATIENT" })).toContain(
+      "documento de identidad",
+    );
+  });
+
   it("explica que la seed ya está configurada", () => {
     expect(formatError({ code: "ERR_SEED_ALREADY_CONFIGURED" })).toContain(
       "ya está configurada",

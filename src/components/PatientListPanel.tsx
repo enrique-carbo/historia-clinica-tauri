@@ -11,6 +11,9 @@ export interface EntityRecord {
   entity_type: string;
   data: Record<string, string>;
   created_at: string;
+  updated_at?: string;
+  updated_by_user_id?: string | null;
+  updated_by_username?: string | null;
 }
 
 interface PatientListPanelProps {

@@ -9,15 +9,15 @@ El "porqué" del diseño vive en `README.md` y `docs/` — acá va lo operativo.
 
 ```bash
 cd src-tauri
-cargo test                    # baseline: 247 tests, 0 fallas
+cargo test                    # baseline: 251 tests, 0 fallas
 cargo clippy --all-targets    # baseline: 3 warnings, 0 errores
 cd .. && npx tsc --noEmit     # baseline: sin errores
-pnpm test                     # baseline: 162 tests, 0 fallas (vitest; Node >= 22.12)
+pnpm test                     # baseline: 163 tests, 0 fallas (vitest; Node >= 22.12)
 pnpm version:check            # tauri.conf.json = package.json = Cargo.toml
 ```
 
 - Perfiles Med/Vet: verificar también `FICHIO_PROFILE=vet cargo test`
-  (mismo baseline 247) — build.rs copia el schema del perfil a OUT_DIR;
+  (mismo baseline 251) — build.rs copia el schema del perfil a OUT_DIR;
   `pnpm build` / `pnpm build:vet:frontend` compilan cada lado del frontend.
 
 - Los 3 warnings de clippy son `too_many_arguments` aceptados en
@@ -171,6 +171,12 @@ pnpm version:check            # tauri.conf.json = package.json = Cargo.toml
   permite actualizar `is_synced`. Los tests que simulan tampering deben
   dropear el trigger a propósito (el atacante con escritura puede hacerlo;
   la firma/cadena es la que detecta).
+- **Filiación**: `create_entity`/`update_entity` auditan
+  `entity_created`/`entity_updated` (solo `entity_id` y **nombres** de
+  campos, nunca valores). `update_entity` setea `updated_at`/`updated_by`,
+  recalcula el `blind_index` si el payload trae el campo de identidad y
+  mapea el UNIQUE a `ERR_DUPLICATE_PATIENT`. La normalización del documento
+  (`normalize_identity_doc`) es compartida: no duplicar variantes.
 - **Errores de commands**: todo `#[tauri::command]` devuelve
   `Result<_, CommandError>` (`src-tauri/src/error.rs`): el texto para el
   usuario **no viaja desde Rust**, viaja un código estable

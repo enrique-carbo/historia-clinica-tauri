@@ -77,6 +77,8 @@ const MESSAGES: Record<string, string | ((params: Params) => string)> = {
 
   // --- Fichas y accesos ---
   ERR_ENTITY_NOT_FOUND: "Ficha no encontrada.",
+  ERR_DUPLICATE_PATIENT:
+    "Ya existe una ficha con ese documento de identidad. Buscala en el padrón en lugar de crear otra.",
   ERR_ENTITY_ACCESS_DENIED: "No tenés acceso a esta ficha.",
   ERR_NOT_PATIENT_ENTITY:
     "El acceso de paciente solo aplica a fichas de tipo paciente.",

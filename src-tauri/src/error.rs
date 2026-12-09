@@ -59,6 +59,8 @@ pub const ERR_NO_ACTIVE_ADMIN: &str = "ERR_NO_ACTIVE_ADMIN";
 
 // --- Fichas y accesos ---
 pub const ERR_ENTITY_NOT_FOUND: &str = "ERR_ENTITY_NOT_FOUND";
+/// El documento de identidad ya pertenece a otra ficha (blind index UNIQUE).
+pub const ERR_DUPLICATE_PATIENT: &str = "ERR_DUPLICATE_PATIENT";
 /// Un actor `paciente` intentó operar sobre una ficha ajena (o sin
 /// `entity_id`). Se distingue de `ERR_ENTITY_NOT_FOUND` para no filtrar
 /// existencia — ver `module-contract.md` §12.

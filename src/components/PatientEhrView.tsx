@@ -9,7 +9,7 @@ import { EntryForm } from "./EntryForm";
 import { Button } from "./ui/Button";
 import { Alert } from "./ui/Alert";
 import { EmptyState } from "./ui/EmptyState";
-import { calculateAge } from "../utils/dateUtils";
+import { calculateAge, formatDateTime } from "../utils/dateUtils";
 import { FLAT_PATIENT_FIELDS, BLIND_INDEX_LABEL } from "../utils/schema";
 import { ChevronDown } from "lucide-react";
 
@@ -166,6 +166,14 @@ export function PatientEhrView() {
                       {BLIND_INDEX_LABEL}: {patient.data.dni}
                     </span>
                     <span>{calculateAge(patient.data.fecha_nacimiento)} años</span>
+                    {patient.updated_at && (
+                      <span>
+                        Última modificación: {formatDateTime(patient.updated_at)}
+                        {patient.updated_by_username
+                          ? ` por ${patient.updated_by_username}`
+                          : ""}
+                      </span>
+                    )}
                   </div>
                 </div>
               </div>

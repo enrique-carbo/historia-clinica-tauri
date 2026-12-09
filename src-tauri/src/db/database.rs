@@ -123,6 +123,17 @@ mod compat_tests {
         let chain = crate::security::audit_chain::verify(&conn).unwrap();
         assert!(chain.ok, "cadena de auditoría inválida: {:?}", chain);
         assert_eq!(chain.count, 1, "el fixture tiene un evento de auditoría");
+
+        // v004: la entidad congelada tiene metadata de actualización.
+        let (updated_at, updated_by): (String, Option<String>) = conn
+            .query_row(
+                "SELECT updated_at, updated_by_user_id FROM entities LIMIT 1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert!(!updated_at.is_empty());
+        assert_eq!(updated_by.as_deref(), Some("dra.fixture"));
     }
 
     #[test]

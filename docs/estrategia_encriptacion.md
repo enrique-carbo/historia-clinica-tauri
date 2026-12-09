@@ -174,6 +174,11 @@ Lo que el modelo Zero-Knowledge protege de verdad es el **disco**: sin la contra
   (llaves, sesión y stores del frontend). Las operaciones largas —export,
   backup, restore y el diálogo nativo de guardado— suspenden el timer
   (`withAutoLockSuspended`) para no cortar trabajo en curso.
+* **Filiación trazable:** `entities.updated_at`/`updated_by_user_id` (v004)
+  registran la última modificación; `update_entity` audita qué campos
+  cambiaron (nombres, nunca valores), recalcula el `blind_index` si cambia
+  el documento y rechaza duplicados con `ERR_DUPLICATE_PATIENT`. El alta y
+  la edición van en transacción con su evento de auditoría.
 * **Auditoría encadenada:** cada evento de `audit_log` se encadena con
   SHA-256 sobre el hash anterior y sus campos canónicos (`prev_hash`/`hash`,
   migración v003). `verify_audit_chain` detecta ediciones y borrados en el
