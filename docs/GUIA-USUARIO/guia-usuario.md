@@ -354,10 +354,14 @@ contraseñas; el historial nunca se borra.*
 
 ### 10.2 Auditoría
 
-**"📋 Auditoría"** — registro de acciones sensibles (últimos 200):
+**"📋 Auditoría"** — registro de acciones sensibles y accesos (últimos 200):
 Fecha · Acción · Ejecutada por · Sobre · Detalle. Acciones típicas: *Alta
 de usuario*, *Baja de usuario*, *Contraseña reseteada*, *Frase semilla
-rotada*, *respaldos*.
+rotada*, *respaldos*, *Inicio de sesión*.
+
+Arriba de la tabla, la app muestra si la **cadena de integridad** de la
+auditoría está verificada. Si dice que está rota, no confíes en ese registro
+y restaurá un respaldo verificado.
 
 > ℹ️ La auditoría guarda **solo nombres de acciones y campos — nunca datos
 > clínicos ni contraseñas**.

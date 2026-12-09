@@ -174,6 +174,13 @@ Lo que el modelo Zero-Knowledge protege de verdad es el **disco**: sin la contra
   (llaves, sesión y stores del frontend). Las operaciones largas —export,
   backup, restore y el diálogo nativo de guardado— suspenden el timer
   (`withAutoLockSuspended`) para no cortar trabajo en curso.
+* **Auditoría encadenada:** cada evento de `audit_log` se encadena con
+  SHA-256 sobre el hash anterior y sus campos canónicos (`prev_hash`/`hash`,
+  migración v003). `verify_audit_chain` detecta ediciones y borrados en el
+  medio; los triggers `entries_no_*`/`audit_log_no_*` impiden updates/delete
+  accidentales (entries solo permite `is_synced` para sync). El
+  truncamiento por el final se detecta con el ancla firmada de los respaldos
+  (fase 2.3).
 * **Login:** `login_user` empieza cerrando sesión, llaves y step-up (no
   hereda estado de un acceso anterior). El throttle
   (`security::throttle`) bloquea 30 s tras 5 fallos y duplica la espera

@@ -9,15 +9,15 @@ El "porqué" del diseño vive en `README.md` y `docs/` — acá va lo operativo.
 
 ```bash
 cd src-tauri
-cargo test                    # baseline: 237 tests, 0 fallas
+cargo test                    # baseline: 247 tests, 0 fallas
 cargo clippy --all-targets    # baseline: 3 warnings, 0 errores
 cd .. && npx tsc --noEmit     # baseline: sin errores
-pnpm test                     # baseline: 159 tests, 0 fallas (vitest; Node >= 22.12)
+pnpm test                     # baseline: 162 tests, 0 fallas (vitest; Node >= 22.12)
 pnpm version:check            # tauri.conf.json = package.json = Cargo.toml
 ```
 
 - Perfiles Med/Vet: verificar también `FICHIO_PROFILE=vet cargo test`
-  (mismo baseline 237) — build.rs copia el schema del perfil a OUT_DIR;
+  (mismo baseline 247) — build.rs copia el schema del perfil a OUT_DIR;
   `pnpm build` / `pnpm build:vet:frontend` compilan cada lado del frontend.
 
 - Los 3 warnings de clippy son `too_many_arguments` aceptados en
@@ -58,8 +58,9 @@ pnpm version:check            # tauri.conf.json = package.json = Cargo.toml
     hacia atrás). Regenerar solo a mano: `docs/release.md`.
   - `src/db/migrations/mod.rs` — catálogo de migraciones.
   - `src/export/render.rs` — render del Markdown exportado (puro, sin I/O).
-  - `src/security/` — vault, crypto, seed, backup, data_key y `fs_guard`
-    (permisos 0700/0600 de archivos sensibles).
+  - `src/security/` — vault, crypto, seed, backup, data_key, `fs_guard`
+    (permisos 0700/0600), `throttle` (login) y `audit_chain` (cadena de
+    auditoría).
 - `profiles/{med,vet}/` — perfiles de producto Med/Vet (un core, dos
   builds). Cada perfil: `entity_schema.json` (**fuente única** del schema
   de entities: filiación del paciente) + `branding.json` (`app_name`).
@@ -162,6 +163,14 @@ pnpm version:check            # tauri.conf.json = package.json = Cargo.toml
   → 30 s, backoff hasta 15 min) y audita `login_success`, `login_failed` y
   `login_throttled` (los fallidos van con actor NULL). Cualquier flujo de
   login nuevo debe pasar por ese throttle y auditoría.
+- **Auditoría encadenada**: `audit_log` se escribe con
+  `security::audit_chain` (cadena `prev_hash`/`hash`, SHA-256 con
+  longitud-prefijo). No hacer `INSERT` directo: usar `record_audit`,
+  `record_audit_at` (tests con fecha fija) o `record_audit_anon`. Los
+  triggers `entries_no_*`/`audit_log_no_*` son append-only; `entries` solo
+  permite actualizar `is_synced`. Los tests que simulan tampering deben
+  dropear el trigger a propósito (el atacante con escritura puede hacerlo;
+  la firma/cadena es la que detecta).
 - **Errores de commands**: todo `#[tauri::command]` devuelve
   `Result<_, CommandError>` (`src-tauri/src/error.rs`): el texto para el
   usuario **no viaja desde Rust**, viaja un código estable

@@ -1,3 +1,4 @@
+pub mod audit_chain;
 pub mod auth;
 pub mod backup;
 pub mod crypto;

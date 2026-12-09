@@ -1003,6 +1003,13 @@ mod tests {
         setup_with(true, true)
     }
 
+    /// Simula un atacante con escritura en la DB: dropea el trigger
+    /// append-only para poder alterar la fila. La firma debe detectarlo.
+    fn allow_entry_tampering(conn: &rusqlite::Connection) {
+        conn.execute("DROP TRIGGER IF EXISTS entries_no_update", [])
+            .unwrap();
+    }
+
     fn set_role(env: &TestEnv, role: &str) {
         let ss = env.app.state::<SessionState>();
         let mut guard = ss.0.lock().unwrap();
@@ -1220,6 +1227,7 @@ mod tests {
 
         let db = env.app.state::<DbState>();
         with_conn(&db, |conn| {
+            allow_entry_tampering(conn);
             conn.execute(
                 "UPDATE entries SET title = 'Manipulado' WHERE id = ?1",
                 params![id],
@@ -1253,6 +1261,7 @@ mod tests {
 
         let db = env.app.state::<DbState>();
         with_conn(&db, |conn| {
+            allow_entry_tampering(conn);
             conn.execute(
                 "UPDATE entries SET payload = ?1 WHERE id = ?2",
                 params![blob, id],
@@ -1279,6 +1288,7 @@ mod tests {
 
         let db = env.app.state::<DbState>();
         with_conn(&db, |conn| {
+            allow_entry_tampering(conn);
             conn.execute(
                 "UPDATE entries SET created_at = '1999-01-01 00:00:00' WHERE id = ?1",
                 params![id],
@@ -1305,6 +1315,7 @@ mod tests {
         // (rompía la unión por id del sync).
         let db = env.app.state::<DbState>();
         with_conn(&db, |conn| {
+            allow_entry_tampering(conn);
             conn.execute(
                 "UPDATE entries SET id = 'id-reidentificado' WHERE id = ?1",
                 params![id],
@@ -1318,6 +1329,40 @@ mod tests {
             !entry.is_verified,
             "re-identificar la fila debe romper la firma"
         );
+    }
+
+    #[test]
+    fn test_entries_append_only_trigger_blocks_update() {
+        let env = setup();
+        let id = create(&env, env.entity_id, "Original").expect("create");
+
+        let db = env.app.state::<DbState>();
+        let err = with_conn(&db, |conn| {
+            conn.execute(
+                "UPDATE entries SET title = 'Manipulado' WHERE id = ?1",
+                params![id],
+            )
+            .map_err(|e| CommandError::internal(e.to_string()))
+        })
+        .expect_err("el trigger debe bloquear el update");
+
+        assert!(err.to_string().contains("append-only"), "err: {}", err);
+    }
+
+    #[test]
+    fn test_entries_sync_flag_update_allowed() {
+        let env = setup();
+        let id = create(&env, env.entity_id, "Original").expect("create");
+
+        let db = env.app.state::<DbState>();
+        with_conn(&db, |conn| {
+            conn.execute(
+                "UPDATE entries SET is_synced = 1 WHERE id = ?1",
+                params![id],
+            )
+            .map_err(|e| CommandError::internal(e.to_string()))
+        })
+        .expect("is_synced debe poder actualizarse para el sync");
     }
 
     #[test]

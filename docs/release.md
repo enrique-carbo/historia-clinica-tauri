@@ -77,6 +77,10 @@ el checklist.
    - **Login**: 5 intentos fallidos → mensaje de espera (`retry_after`) y
      bloqueo; el login correcto después del bloqueo entra. En Auditoría
      deben verse `login_success`, `login_failed` y `login_throttled`.
+   - **Cadena de auditoría**: el panel de Auditoría debe mostrar “Cadena
+     verificada”. En una copia de la DB, dropear `audit_log_no_update`,
+     alterar un `detail` y reabrir: el panel debe marcar el evento roto
+     (no usar la DB real de producción).
 6. **Restore cruzado** (lo único destructivo y lo único que ningún test
    automático cubre de punta a punta): con el build **nuevo** instalado,
    restaurar un respaldo generado por la **release anterior**

@@ -63,6 +63,7 @@ pub fn run() {
             commands::list_users,
             commands::set_user_active,
             commands::list_audit_log,
+            commands::verify_audit_chain,
             commands::admin_reset_password,
             commands::admin_rotate_seed,
             commands::unlock_vault,

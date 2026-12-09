@@ -10,6 +10,7 @@ use crate::error::{
     CommandError, ERR_ENTITY_ACCESS_DENIED, ERR_ENTITY_NOT_FOUND, ERR_NOT_PATIENT_ENTITY,
     ERR_USER_NOT_FOUND,
 };
+use crate::security::audit_chain;
 use crate::security::crypto;
 use crate::types::SessionUser;
 use rusqlite::{params, Connection, OptionalExtension};
@@ -284,19 +285,36 @@ pub fn record_audit(
     target_user_id: Option<&str>,
     detail: &str,
 ) -> Result<(), String> {
-    conn.execute(
-        "INSERT INTO audit_log (actor_user_id, action, target_user_id, detail, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5);",
-        rusqlite::params![
-            actor_user_id,
-            action,
-            target_user_id,
-            detail,
-            chrono::Utc::now().to_rfc3339()
-        ],
+    record_audit_at(
+        conn,
+        actor_user_id,
+        action,
+        target_user_id,
+        detail,
+        &chrono::Utc::now().to_rfc3339(),
     )
-    .map_err(|e| format!("Error registrando auditoría: {}", e))?;
-    Ok(())
+}
+
+/// Igual que `record_audit` pero con `created_at` explícito. Lo usan los
+/// tests (fecha fija) y el backfill conceptual; la cadena se calcula con la
+/// misma marca que se persiste.
+pub fn record_audit_at(
+    conn: &Connection,
+    actor_user_id: &str,
+    action: &str,
+    target_user_id: Option<&str>,
+    detail: &str,
+    created_at: &str,
+) -> Result<(), String> {
+    audit_chain::append(
+        conn,
+        Some(actor_user_id),
+        action,
+        target_user_id,
+        Some(detail),
+        created_at,
+    )
+    .map(|_| ())
 }
 
 /// Evento sin actor conocido (ej. intento de login con usuario inexistente).
@@ -308,18 +326,15 @@ pub fn record_audit_anon(
     target_user_id: Option<&str>,
     detail: &str,
 ) -> Result<(), String> {
-    conn.execute(
-        "INSERT INTO audit_log (actor_user_id, action, target_user_id, detail, created_at)
-         VALUES (NULL, ?1, ?2, ?3, ?4);",
-        rusqlite::params![
-            action,
-            target_user_id,
-            detail,
-            chrono::Utc::now().to_rfc3339()
-        ],
+    audit_chain::append(
+        conn,
+        None,
+        action,
+        target_user_id,
+        Some(detail),
+        &chrono::Utc::now().to_rfc3339(),
     )
-    .map_err(|e| format!("Error registrando auditoría: {}", e))?;
-    Ok(())
+    .map(|_| ())
 }
 
 #[cfg(test)]
@@ -414,7 +429,9 @@ mod tests {
             CREATE TABLE audit_log (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 actor_user_id TEXT, action TEXT NOT NULL,
-                target_user_id TEXT, detail TEXT, created_at TEXT NOT NULL
+                target_user_id TEXT, detail TEXT, created_at TEXT NOT NULL,
+                prev_hash TEXT NOT NULL DEFAULT '',
+                hash TEXT NOT NULL DEFAULT ''
             );
             "#,
         )

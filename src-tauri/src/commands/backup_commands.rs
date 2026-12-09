@@ -362,6 +362,7 @@ pub fn restore_backup(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::api::record_audit_at;
     use crate::db::database::init_db;
     use crate::error::ERR_ADMIN_REQUIRED;
     use crate::types::SessionUser;
@@ -402,23 +403,17 @@ mod tests {
     fn audit_backup(app: &tauri::App<tauri::test::MockRuntime>, created_at: &str) {
         let db = app.state::<DbState>();
         let guard = db.0.lock().unwrap();
-        record_audit(
+        // `record_audit` usa NOW(); `record_audit_at` permite la fecha fija
+        // sin violar el trigger append-only de audit_log.
+        record_audit_at(
             guard.as_ref().unwrap(),
             "actor-1",
             "backup_created",
             None,
             "respaldo de prueba",
+            created_at,
         )
         .expect("audit");
-        // `record_audit` usa NOW(); para el test necesitamos fechas fijas.
-        guard
-            .as_ref()
-            .unwrap()
-            .execute(
-                "UPDATE audit_log SET created_at = ?1 WHERE action = 'backup_created'",
-                rusqlite::params![created_at],
-            )
-            .expect("fix created_at");
     }
 
     #[test]

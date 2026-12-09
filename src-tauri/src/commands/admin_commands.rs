@@ -5,7 +5,7 @@ use crate::error::{
     ERR_SELF_DEACTIVATE, ERR_STAFF_REQUIRED, ERR_STEP_UP_REQUIRED, ERR_STORAGE_PATH,
     ERR_USERNAME_EMPTY, ERR_USERNAME_TAKEN, ERR_USER_NOT_FOUND, ERR_VAULT_LOCKED,
 };
-use crate::security::{auth, data_key, seed, vault};
+use crate::security::{audit_chain, auth, data_key, seed, vault};
 use crate::types::{DataKey, DbState, SessionState, SessionUser, StepUpState};
 use std::time::{Duration, Instant};
 use tauri::{Manager, State};
@@ -344,6 +344,18 @@ pub fn list_audit_log(
         }
         Ok(entries)
     })
+}
+
+/// Verifica la cadena de hashes de `audit_log` (solo administrador).
+/// Devuelve `ok: false` con `broken_at` si detecta una edición/borrado en
+/// el medio; el truncamiento por el final se ancla en los respaldos (2.3).
+#[tauri::command]
+pub fn verify_audit_chain(
+    session_state: State<'_, SessionState>,
+    db_state: State<'_, DbState>,
+) -> Result<audit_chain::ChainStatus, CommandError> {
+    require_admin(&session_state)?;
+    with_conn(&db_state, |conn| Ok(audit_chain::verify(conn)?))
 }
 
 /// Reset de contraseña de OTRO usuario, sin conocer la anterior (solo

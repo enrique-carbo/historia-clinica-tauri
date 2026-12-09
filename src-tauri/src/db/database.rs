@@ -118,6 +118,11 @@ mod compat_tests {
             .query_row("SELECT COUNT(*) FROM signing_keys", [], |r| r.get(0))
             .unwrap();
         assert_eq!(keys, 1, "el histórico de claves debe sobrevivir");
+
+        // v003: el evento de auditoría congelado quedó encadenado y verifica.
+        let chain = crate::security::audit_chain::verify(&conn).unwrap();
+        assert!(chain.ok, "cadena de auditoría inválida: {:?}", chain);
+        assert_eq!(chain.count, 1, "el fixture tiene un evento de auditoría");
     }
 
     #[test]
@@ -165,11 +170,19 @@ mod compat_tests {
                      '2026-10-31T12:00:00+00:00', x'00', 'ff', '2026-10-31T12:00:00+00:00');
              INSERT INTO entries (id, category, subject_id, author_id, title, status, timestamp, payload, signature, created_at)
              VALUES ('fixture-entry-2', 'ALLERGY', 1, 'dra.fixture', 'Alergia congelada', 'ACTIVE',
-                     '2026-10-31T12:00:00+00:00', x'00', 'ff', '2026-10-31T12:00:00+00:00');
-             INSERT INTO audit_log (actor_user_id, action, detail, created_at)
-             VALUES ('admin.fixture', 'user_create', 'fixture', '2026-10-31T12:00:00+00:00');",
+                     '2026-10-31T12:00:00+00:00', x'00', 'ff', '2026-10-31T12:00:00+00:00');",
         )
         .expect("datos del fixture");
+
+        crate::core::api::record_audit_at(
+            &conn,
+            "admin.fixture",
+            "user_create",
+            None,
+            "fixture",
+            "2026-10-31T12:00:00+00:00",
+        )
+        .expect("auditoría del fixture con cadena");
 
         // WAL → un solo archivo autocontenido antes de copiar.
         conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE); PRAGMA journal_mode = DELETE;")

@@ -16,6 +16,14 @@ interface AuditRow {
   created_at: string;
 }
 
+interface AuditChainStatus {
+  ok: boolean;
+  count: number;
+  head: string;
+  broken_at: number | null;
+  reason: string | null;
+}
+
 const ACTION_LABELS: Record<string, string> = {
   user_create: "Alta de usuario",
   user_activate: "Reactivación",
@@ -35,12 +43,21 @@ export function AdminAuditPanel() {
   const [entries, setEntries] = useState<AuditRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [chain, setChain] = useState<AuditChainStatus | null>(null);
+  const [chainError, setChainError] = useState<string | null>(null);
 
   useEffect(() => {
     invoke<AuditRow[]>("list_audit_log")
       .then(setEntries)
       .catch((e) => setError(formatError(e)))
       .finally(() => setLoading(false));
+
+    invoke<AuditChainStatus>("verify_audit_chain")
+      .then(setChain)
+      .catch((e) => {
+        setChain(null);
+        setChainError(formatError(e));
+      });
   }, []);
 
   return (
@@ -58,6 +75,24 @@ export function AdminAuditPanel() {
             <span>{error}</span>
             <CloseButton onClick={() => setError(null)} />
           </div>
+        </Alert>
+      )}
+
+      {chain && (
+        <Alert variant={chain.ok ? "success" : "error"} className="my-0">
+          {chain.ok
+            ? `Cadena de auditoría verificada (${chain.count} evento${
+                chain.count === 1 ? "" : "s"
+              }).`
+            : `Cadena rota en el evento #${chain.broken_at ?? "?"}: ${
+                chain.reason ?? "motivo desconocido"
+              }. No confíes en este registro; restaurá un respaldo verificado.`}
+        </Alert>
+      )}
+
+      {chainError && (
+        <Alert variant="warning" className="my-0">
+          No se pudo verificar la cadena de auditoría: {chainError}
         </Alert>
       )}
 

@@ -1,3 +1,4 @@
+use crate::security::audit_chain;
 use rusqlite::{Connection, Transaction};
 
 /// Migración de esquema: append-only. Nunca editar una versión ya
@@ -29,6 +30,11 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 2,
         description: "módulos: registro de activación y acceso (modules, module_access)",
         up: v002_modules,
+    },
+    Migration {
+        version: 3,
+        description: "auditoría: cadena de hashes + triggers append-only",
+        up: v003_audit_chain,
     },
 ];
 
@@ -214,6 +220,89 @@ fn v002_modules(conn: &Connection) -> Result<(), String> {
     .map_err(|e| format!("v002 falló: {}", e))
 }
 
+/// v003: cadena de hashes de `audit_log` y triggers append-only.
+///
+/// El backfill corre antes de crear los triggers. La migración entera va en
+/// la transacción del runner, así que un fallo deja la DB como estaba
+/// (incluidos los `ALTER TABLE`, que SQLite también revierte).
+fn v003_audit_chain(conn: &Connection) -> Result<(), String> {
+    conn.execute_batch(
+        "ALTER TABLE audit_log ADD COLUMN prev_hash TEXT NOT NULL DEFAULT '';
+         ALTER TABLE audit_log ADD COLUMN hash TEXT NOT NULL DEFAULT '';",
+    )
+    .map_err(|e| format!("No se pudieron agregar columnas de cadena: {}", e))?;
+
+    type BackfillRow = (i64, Option<String>, String, Option<String>, Option<String>, String);
+    let rows: Vec<BackfillRow> = {
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, actor_user_id, action, target_user_id, detail, created_at
+                 FROM audit_log ORDER BY id ASC;",
+            )
+            .map_err(|e| format!("No se pudo leer auditoría para backfill: {}", e))?;
+        let mapped = stmt
+            .query_map([], |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                    row.get(5)?,
+                ))
+            })
+            .map_err(|e| format!("No se pudo recorrer auditoría para backfill: {}", e))?;
+        mapped
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(|e| format!("No se pudo leer una fila de auditoría: {}", e))?
+    };
+
+    let mut prev = audit_chain::GENESIS_HASH.to_string();
+    for (id, actor, action, target, detail, created_at) in rows {
+        let hash = audit_chain::hash_for(
+            &prev,
+            actor.as_deref(),
+            &action,
+            target.as_deref(),
+            detail.as_deref(),
+            &created_at,
+        )?;
+        conn.execute(
+            "UPDATE audit_log SET prev_hash = ?1, hash = ?2 WHERE id = ?3;",
+            rusqlite::params![&prev, &hash, id],
+        )
+        .map_err(|e| format!("No se pudo backfillear el evento {}: {}", id, e))?;
+        prev = hash;
+    }
+
+    // `UPDATE OF` deja actualizar solo `is_synced` en entries, que el sync
+    // necesita; cualquier columna clínica o de firma queda bloqueada.
+    conn.execute_batch(
+        r#"
+        CREATE TRIGGER IF NOT EXISTS entries_no_update
+        BEFORE UPDATE OF id, category, subject_id, author_id, title, status,
+                         timestamp, payload, signature, created_at
+        ON entries
+        BEGIN SELECT RAISE(ABORT, 'entries es append-only'); END;
+
+        CREATE TRIGGER IF NOT EXISTS entries_no_delete
+        BEFORE DELETE ON entries
+        BEGIN SELECT RAISE(ABORT, 'entries es append-only'); END;
+
+        CREATE TRIGGER IF NOT EXISTS audit_log_no_update
+        BEFORE UPDATE ON audit_log
+        BEGIN SELECT RAISE(ABORT, 'audit_log es append-only'); END;
+
+        CREATE TRIGGER IF NOT EXISTS audit_log_no_delete
+        BEFORE DELETE ON audit_log
+        BEGIN SELECT RAISE(ABORT, 'audit_log es append-only'); END;
+        "#,
+    )
+    .map_err(|e| format!("No se pudieron crear los triggers append-only: {}", e))?;
+
+    Ok(())
+}
+
 pub fn run_migrations(conn: &mut Connection) -> Result<u32, String> {
     run_migrations_with(conn, MIGRATIONS)
 }
@@ -284,6 +373,87 @@ mod tests {
         )
         .unwrap()
             > 0
+    }
+
+    fn column_exists(conn: &Connection, table: &str, column: &str) -> bool {
+        conn.query_row(
+            "SELECT COUNT(*) FROM pragma_table_info(?1) WHERE name = ?2",
+            [table, column],
+            |r| r.get::<_, i64>(0),
+        )
+        .unwrap()
+            > 0
+    }
+
+    fn trigger_exists(conn: &Connection, name: &str) -> bool {
+        conn.query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND name=?1",
+            [name],
+            |r| r.get::<_, i64>(0),
+        )
+        .unwrap()
+            > 0
+    }
+
+    #[test]
+    fn v003_crea_cadena_y_triggers_append_only() {
+        let mut conn = open_mem();
+        run_migrations(&mut conn).unwrap();
+
+        assert!(column_exists(&conn, "audit_log", "prev_hash"));
+        assert!(column_exists(&conn, "audit_log", "hash"));
+        assert!(trigger_exists(&conn, "entries_no_update"));
+        assert!(trigger_exists(&conn, "entries_no_delete"));
+        assert!(trigger_exists(&conn, "audit_log_no_update"));
+        assert!(trigger_exists(&conn, "audit_log_no_delete"));
+
+        let hash = crate::security::audit_chain::append(
+            &conn,
+            None,
+            "test",
+            None,
+            Some("detalle"),
+            "2026-01-01T00:00:00+00:00",
+        )
+        .unwrap();
+        let status = crate::security::audit_chain::verify(&conn).unwrap();
+        assert!(status.ok, "{:?}", status);
+        assert_eq!(status.count, 1);
+        assert_eq!(status.head, hash);
+
+        // Append-only: el UPDATE de auditoría falla.
+        let err = conn
+            .execute("UPDATE audit_log SET detail = 'alterado'", [])
+            .unwrap_err();
+        assert!(err.to_string().contains("append-only"), "err: {}", err);
+
+        // Entries: bloquear columnas clínicas, permitir solo is_synced.
+        conn.execute(
+            "INSERT INTO users (id, username, password_hash, role, created_at)
+             VALUES ('u', 'u', 'h', 'profesional', 't')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO entities (id, entity_type, created_by_user_id, enc_data_blob, created_at)
+             VALUES (1, 'patient', 'u', x'00', 't')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO entries
+                (id, category, subject_id, author_id, title, status, timestamp,
+                 payload, signature, created_at)
+             VALUES ('e1', 'SOAP_NOTE', 1, 'u', 't', 'ACTIVE', 't', x'00', 's', 't')",
+            [],
+        )
+        .unwrap();
+        let err = conn
+            .execute("UPDATE entries SET title = 'alterado' WHERE id = 'e1'", [])
+            .unwrap_err();
+        assert!(err.to_string().contains("append-only"), "err: {}", err);
+        conn.execute("UPDATE entries SET is_synced = 1 WHERE id = 'e1'", [])
+            .expect("is_synced debe poder actualizarse para el sync");
     }
 
     #[test]

@@ -13,7 +13,7 @@
 | `users` | Autenticación y roles: `administrador` (gestión técnica), `asistente` (recepción), `profesional` (cualquier terapeuta que crea entries: médico, enfermero, psicólogo, kinesiólogo, odontólogo…), `paciente` — con `entity_id` (vínculo a la ficha cuando es paciente), `is_active` (baja lógica) y `last_login_at` | PK `id TEXT` |
 | `professional_profiles` | Perfil profesional + llave pública Ed25519 vigente | FK → `users(id)` |
 | `signing_keys` | **Histórico de llaves de firma** (`valid_from`/`valid_to`, `valid_to NULL` = vigente) — preserva la verificación de entries tras resets/rotaciones | FK → `users(id)` |
-| `audit_log` | Registro de acciones sensibles (altas, bajas, resets, rotación de seed) | FK → `users(id)` ×2 (actor, target) |
+| `audit_log` | Registro de acciones sensibles y accesos; cadena de hashes (`prev_hash`/`hash`) y append-only | FK → `users(id)` ×2 (actor, target) |
 | `entities` | Entidades genéricas (filiación de pacientes) | PK `id INTEGER` |
 | `entries` | Entries clínicas inmutables (append-only) — único sistema clínico | FK → `entities(id)`, FK → `users(id)` |
 | `entity_keys` | Claves de datos por entidad-usuario (telemedicina) | FK → `entities(id)` |
@@ -44,7 +44,26 @@ CREATE INDEX idx_entries_category ON entries(category);
 CREATE INDEX idx_entries_sync ON entries(is_synced) WHERE is_synced = 0;
 ```
 
-**Nota**: Las entries son **inmutables**. No existen `update_entry` ni `delete_entry`.
+**Nota**: Las entries son **inmutables**. No existen `update_entry` ni
+`delete_entry`; además, desde v003 la DB lo enforcea con triggers
+`entries_no_update` (permite solo `is_synced`, que usa el sync) y
+`entries_no_delete`.
+
+### `audit_log` y cadena de integridad (v003)
+
+Cada evento se encadena al anterior:
+
+```text
+hash_n = SHA-256("fichio/audit-chain/v1" || prev_hash || campos canónicos)
+```
+
+Los campos (`actor`, `action`, `target`, `detail`, `created_at`) se
+serializan con longitud-prefijo, no JSON. La migración v003 agrega
+`prev_hash`/`hash`, backfillea los eventos existentes en orden de `id` y crea
+los triggers `audit_log_no_update`/`audit_log_no_delete` (append-only).
+`verify_audit_chain` recorre la cadena y reporta el primer evento roto; el
+panel de Auditoría muestra el estado. El truncamiento por el final se
+detecta con el ancla firmada de los respaldos (fase 2.3).
 
 ## Arquitectura de Template (v1)
 

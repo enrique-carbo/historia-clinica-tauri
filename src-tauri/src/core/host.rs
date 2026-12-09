@@ -481,7 +481,9 @@ mod tests {
             CREATE TABLE audit_log (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 actor_user_id TEXT, action TEXT NOT NULL,
-                target_user_id TEXT, detail TEXT, created_at TEXT NOT NULL
+                target_user_id TEXT, detail TEXT, created_at TEXT NOT NULL,
+                prev_hash TEXT NOT NULL DEFAULT '',
+                hash TEXT NOT NULL DEFAULT ''
             );
             INSERT INTO users (id, username, password_hash, role, created_at)
             VALUES ('admin', 'admin', 'hash', 'administrador', '2026-01-01');
