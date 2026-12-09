@@ -117,8 +117,14 @@ fn is_backup_candidate(name: &str) -> bool {
         || (name.starts_with("vault_") && (name.ends_with(".bin") || name.ends_with(".salt")))
 }
 
+/// `-wal` puede contener writes todavía no checkpointeados; `-shm` es una
+/// memoria compartida que SQLite recrea y **nunca** debe respaldarse.
 fn is_wal_sidecar(name: &str) -> bool {
-    name.ends_with("-wal") || name.ends_with("-shm")
+    name.ends_with("-wal")
+}
+
+fn is_shm_sidecar(name: &str) -> bool {
+    name.ends_with("-shm")
 }
 
 /// Vuelca el WAL dentro del `.db` para que el archivo quede autocontenido.
@@ -318,9 +324,20 @@ pub fn validate_backup(src: &Path) -> Result<Manifest, String> {
         // El restore escribe nombres planos en app_dir: aceptar cualquier
         // archivo permitiría depositar basura arbitraria en el directorio
         // de datos. Solo se restauran piezas de un respaldo real.
-        if !is_backup_candidate(&f.name) && !is_wal_sidecar(&f.name) {
+        if !is_backup_candidate(&f.name)
+            && !is_wal_sidecar(&f.name)
+            && !is_shm_sidecar(&f.name)
+        {
             return Err(format!("Archivo no permitido en el respaldo: {:?}", f.name));
         }
+
+        // Compatibilidad con respaldos viejos que incluían `-shm`: es un
+        // archivo efímero que cambia con solo abrir la DB. No se valida ni
+        // se restaura; SQLite lo recrea.
+        if is_shm_sidecar(&f.name) {
+            continue;
+        }
+
         if f.name == DB_FILENAME {
             has_db = true;
         }
@@ -427,6 +444,10 @@ pub fn restore_backup(src: &Path, app_dir: &Path) -> Result<Manifest, String> {
         .map_err(|e| format!("No se pudo preparar el directorio de datos: {}", e))?;
 
     for f in &manifest.files {
+        // `-shm` no se restaura: SQLite lo recrea al abrir la DB.
+        if is_shm_sidecar(&f.name) {
+            continue;
+        }
         let bytes = fs::read(src.join(&f.name))
             .map_err(|e| format!("No se pudo leer '{}': {}", f.name, e))?;
         fs_guard::write_private(&app_dir.join(&f.name), &bytes)
@@ -535,6 +556,10 @@ mod tests {
         assert!(names.contains(&"vault_u1.bin"));
         assert!(names.contains(&"vault_u1.salt"));
         assert!(!names.contains(&"preferencias.tmp"));
+        assert!(
+            !names.iter().any(|name| name.ends_with("-shm")),
+            "el -shm es efímero y no debe respaldarse"
+        );
 
         // Copias idénticas + manifest legible
         assert!(path.join(MANIFEST_FILENAME).exists());
@@ -807,6 +832,39 @@ mod tests {
 
         let err = validate_backup(&path).unwrap_err();
         assert!(err.contains("head de auditoría"), "error: {}", err);
+    }
+
+    #[test]
+    fn test_shm_sidecar_names() {
+        assert!(is_wal_sidecar("historia_clinica.db-wal"));
+        assert!(!is_wal_sidecar("historia_clinica.db-shm"));
+        assert!(is_shm_sidecar("historia_clinica.db-shm"));
+    }
+
+    #[test]
+    fn test_validate_ignores_legacy_shm_entry() {
+        let (app, conn) = make_installation();
+        let dest_parent = TempDir::new().unwrap();
+        let (path, _) = create_backup(&conn, app.path(), dest_parent.path(), "u1", &TEST_SK).unwrap();
+
+        // Respaldo viejo: listaba el -shm (que puede cambiar con solo abrir
+        // la DB). Simulamos que su contenido ya no coincide.
+        let shm = path.join("historia_clinica.db-shm");
+        fs::write(&shm, b"shm-viejo").unwrap();
+        let mut manifest = read_manifest(&path).unwrap();
+        manifest.files.push(FileEntry {
+            name: "historia_clinica.db-shm".to_string(),
+            sha256: "00".to_string(),
+            bytes: 9,
+        });
+        fs::write(
+            path.join(MANIFEST_FILENAME),
+            serde_json::to_vec_pretty(&manifest).unwrap(),
+        )
+        .unwrap();
+
+        // La validación ignora el -shm y llega a la cadena (válida).
+        assert!(validate_backup(&path).is_ok());
     }
 
     #[test]
