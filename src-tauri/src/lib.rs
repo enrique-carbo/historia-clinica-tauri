@@ -10,7 +10,9 @@ mod modules;
 mod security;
 mod types;
 
-use types::{CryptoState, DataKey, DbState, SessionState, SigningState, StepUpState};
+use types::{
+    CryptoState, DataKey, DbState, LoginThrottleState, SessionState, SigningState, StepUpState,
+};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -23,6 +25,9 @@ pub fn run() {
         .manage(DataKey(Mutex::new(None)))
         .manage(SessionState(Mutex::new(None)))
         .manage(StepUpState(Mutex::new(None)))
+        .manage(LoginThrottleState(Mutex::new(
+            crate::security::throttle::LoginThrottle::new(),
+        )))
         .setup(|app| {
             let app_data_dir = app
                 .path()

@@ -299,6 +299,29 @@ pub fn record_audit(
     Ok(())
 }
 
+/// Evento sin actor conocido (ej. intento de login con usuario inexistente).
+/// `actor_user_id` queda NULL; `target_user_id` puede ser NULL o el usuario
+/// cuyo login falló. Mismo contrato de metadata pura: nunca valores clínicos.
+pub fn record_audit_anon(
+    conn: &Connection,
+    action: &str,
+    target_user_id: Option<&str>,
+    detail: &str,
+) -> Result<(), String> {
+    conn.execute(
+        "INSERT INTO audit_log (actor_user_id, action, target_user_id, detail, created_at)
+         VALUES (NULL, ?1, ?2, ?3, ?4);",
+        rusqlite::params![
+            action,
+            target_user_id,
+            detail,
+            chrono::Utc::now().to_rfc3339()
+        ],
+    )
+    .map_err(|e| format!("Error registrando auditoría: {}", e))?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

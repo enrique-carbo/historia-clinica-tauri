@@ -31,6 +31,12 @@ describe("formatError", () => {
     );
   });
 
+  it("indica cuánto esperar cuando el login está throttleado", () => {
+    expect(
+      formatError({ code: "ERR_LOGIN_THROTTLED", params: { retry_after: "30" } }),
+    ).toContain("30 segundos");
+  });
+
   it("explica que hace falta step-up", () => {
     expect(formatError({ code: "ERR_STEP_UP_REQUIRED" })).toContain(
       "confirmá tu contraseña",

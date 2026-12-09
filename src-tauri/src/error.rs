@@ -32,6 +32,8 @@ pub const ERR_USERNAME_TAKEN: &str = "ERR_USERNAME_TAKEN";
 pub const ERR_USER_DISABLED: &str = "ERR_USER_DISABLED";
 pub const ERR_WRONG_PASSWORD: &str = "ERR_WRONG_PASSWORD";
 pub const ERR_USER_NOT_FOUND: &str = "ERR_USER_NOT_FOUND";
+/// Demasiados intentos fallidos: el backend pide esperar `retry_after` s.
+pub const ERR_LOGIN_THROTTLED: &str = "ERR_LOGIN_THROTTLED";
 pub const ERR_PASSWORD_TOO_SHORT: &str = "ERR_PASSWORD_TOO_SHORT";
 pub const ERR_PASSWORD_SAME_AS_CURRENT: &str = "ERR_PASSWORD_SAME_AS_CURRENT";
 

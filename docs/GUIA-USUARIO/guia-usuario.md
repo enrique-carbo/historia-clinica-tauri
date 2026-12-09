@@ -486,6 +486,9 @@ Fichio Vet es el **mismo producto** con:
    avisa 60 s antes). Resetear la contraseña de otro usuario, rotar la frase
    semilla o restaurar un respaldo piden tu contraseña otra vez, aunque la
    sesión esté abierta: es una segunda verificación, no un error.
+9. **Intentos fallidos de login**: después de 5 intentos seguidos, la app
+   pide esperar unos segundos (y el tiempo crece si insistís). Es normal:
+   esperá y volvé a intentar con la contraseña correcta.
 
 ---
 

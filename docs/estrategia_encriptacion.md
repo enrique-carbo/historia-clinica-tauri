@@ -174,6 +174,12 @@ Lo que el modelo Zero-Knowledge protege de verdad es el **disco**: sin la contra
   (llaves, sesión y stores del frontend). Las operaciones largas —export,
   backup, restore y el diálogo nativo de guardado— suspenden el timer
   (`withAutoLockSuspended`) para no cortar trabajo en curso.
+* **Login:** `login_user` empieza cerrando sesión, llaves y step-up (no
+  hereda estado de un acceso anterior). El throttle
+  (`security::throttle`) bloquea 30 s tras 5 fallos y duplica la espera
+  hasta 15 min; el estado es en RAM (no se persiste). Cada intento queda en
+  `audit_log`: `login_success`, `login_failed` (actor NULL) y
+  `login_throttled`. La contraseña nunca se audita.
 
 ### 4.6 Custodia: roles y autorización en backend
 

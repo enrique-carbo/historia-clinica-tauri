@@ -41,6 +41,8 @@ const MESSAGES: Record<string, string | ((params: Params) => string)> = {
   ERR_USER_DISABLED: "Usuario desactivado. Contactá al administrador.",
   ERR_WRONG_PASSWORD: "Contraseña incorrecta.",
   ERR_USER_NOT_FOUND: "El usuario no existe.",
+  ERR_LOGIN_THROTTLED: (p) =>
+    `Demasiados intentos. Esperá ${p.retry_after ?? "unos"} segundos e intentá de nuevo.`,
   ERR_PASSWORD_TOO_SHORT: (p) =>
     `La contraseña debe tener al menos ${p.min ?? "8"} caracteres.`,
   ERR_PASSWORD_SAME_AS_CURRENT:

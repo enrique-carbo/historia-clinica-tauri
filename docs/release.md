@@ -74,6 +74,9 @@ el checklist.
      export o backup en curso no se corta. Probar reset de contraseña,
      rotación de seed y restore: con contraseña incorrecta no deben
      ejecutarse; con la correcta, sí.
+   - **Login**: 5 intentos fallidos → mensaje de espera (`retry_after`) y
+     bloqueo; el login correcto después del bloqueo entra. En Auditoría
+     deben verse `login_success`, `login_failed` y `login_throttled`.
 6. **Restore cruzado** (lo único destructivo y lo único que ningún test
    automático cubre de punta a punta): con el build **nuevo** instalado,
    restaurar un respaldo generado por la **release anterior**

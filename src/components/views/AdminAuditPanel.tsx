@@ -22,6 +22,9 @@ const ACTION_LABELS: Record<string, string> = {
   user_deactivate: "Baja de usuario",
   password_reset: "Contraseña reseteada",
   seed_rotate: "Frase semilla rotada",
+  login_success: "Inicio de sesión",
+  login_failed: "Intento de sesión fallido",
+  login_throttled: "Login bloqueado por intentos",
   module_activated: "Módulo activado",
   module_deactivated: "Módulo desactivado",
   solicitud_issued: "Solicitud emitida",
@@ -45,7 +48,7 @@ export function AdminAuditPanel() {
       <div>
         <h2 className="text-lg font-semibold text-text-primary">Auditoría</h2>
         <p className="text-xs text-text-muted mt-1">
-          Registro de acciones sensibles del administrador (últimos 200 eventos).
+          Registro de acciones sensibles y accesos (últimos 200 eventos).
         </p>
       </div>
 

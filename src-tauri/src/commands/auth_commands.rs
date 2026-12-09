@@ -1,13 +1,18 @@
 use crate::error::{
-    CommandError, ERR_NO_ACTIVE_ADMIN, ERR_PASSWORD_SAME_AS_CURRENT, ERR_PASSWORD_TOO_SHORT,
-    ERR_REGISTRATION_CLOSED, ERR_SEED_ALREADY_CONFIGURED, ERR_SEED_EMPTY, ERR_SEED_INVALID,
-    ERR_SEED_NOT_CONFIGURED, ERR_STORAGE_PATH, ERR_USERNAME_EMPTY, ERR_USERNAME_TAKEN,
-    ERR_USER_DISABLED, ERR_USER_NOT_FOUND, ERR_VAULT_LOCKED, ERR_WRONG_PASSWORD,
+    CommandError, ERR_LOGIN_THROTTLED, ERR_NO_ACTIVE_ADMIN, ERR_PASSWORD_SAME_AS_CURRENT,
+    ERR_PASSWORD_TOO_SHORT, ERR_REGISTRATION_CLOSED, ERR_SEED_ALREADY_CONFIGURED, ERR_SEED_EMPTY,
+    ERR_SEED_INVALID, ERR_SEED_NOT_CONFIGURED, ERR_STORAGE_PATH, ERR_USERNAME_EMPTY,
+    ERR_USERNAME_TAKEN, ERR_USER_DISABLED, ERR_USER_NOT_FOUND, ERR_VAULT_LOCKED,
+    ERR_WRONG_PASSWORD,
 };
-use crate::security::{auth, seed};
 use crate::security::data_key;
-use crate::types::{CryptoState, DataKey, DbState, SessionState, SessionUser, StepUpState};
+use crate::security::throttle::{LoginThrottle, ThrottleStatus};
 use crate::security::vault;
+use crate::security::{auth, seed};
+use crate::types::{
+    CryptoState, DataKey, DbState, LoginThrottleState, SessionState, SessionUser, StepUpState,
+};
+use std::time::Instant;
 use tauri::{Manager, State};
 use uuid::Uuid;
 use zeroize::Zeroizing;
@@ -26,7 +31,7 @@ pub struct LoginInput {
     pub password_plain: Zeroizing<String>,
 }
 
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, Debug)]
 pub struct AuthResponse {
     pub user_id: String,
     pub username: String,
@@ -87,65 +92,191 @@ pub fn register_user(
     })
 }
 
+// Tauri inyecta los State; agruparlos cambiaría el contrato del invoke.
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub fn login_user(
     form: LoginInput,
     db_state: State<'_, DbState>,
     session_state: State<'_, SessionState>,
     step_up_state: State<'_, StepUpState>,
+    crypto_state: State<'_, CryptoState>,
+    signing_state: State<'_, crate::types::SigningState>,
+    data_key_state: State<'_, DataKey>,
+    throttle_state: State<'_, LoginThrottleState>,
 ) -> Result<AuthResponse, CommandError> {
-    // Un login nuevo invalida cualquier step-up anterior.
+    // Un login nuevo empieza de cero: no hereda sesión, llaves ni step-up
+    // de un acceso anterior (aunque el frontend no haya bloqueado antes).
+    *session_state
+        .0
+        .lock()
+        .map_err(|_| CommandError::internal("Lock poisoned"))? = None;
+    *crypto_state
+        .0
+        .lock()
+        .map_err(|_| CommandError::internal("Lock poisoned"))? = None;
+    *signing_state
+        .0
+        .lock()
+        .map_err(|_| CommandError::internal("Lock poisoned"))? = None;
+    *data_key_state
+        .0
+        .lock()
+        .map_err(|_| CommandError::internal("Lock poisoned"))? = None;
     super::clear_step_up(&step_up_state)?;
 
-    super::with_conn(&db_state, |conn| {
-        let mut stmt = conn
-            .prepare("SELECT id, password_hash, role, is_active FROM users WHERE username = ?1;")
-            .map_err(|e| e.to_string())?;
-
-        let mut rows = stmt.query([&form.username]).map_err(|e| e.to_string())?;
-
-        if let Some(row) = rows.next().map_err(|e| e.to_string())? {
-            let user_id: String = row.get(0).map_err(|e| e.to_string())?;
-            let hash_guardado: String = row.get(1).map_err(|e| e.to_string())?;
-            let role: String = row.get(2).map_err(|e| e.to_string())?;
-            let is_active: i64 = row.get(3).map_err(|e| e.to_string())?;
-
-            if is_active == 0 {
-                return Err(CommandError::new(ERR_USER_DISABLED));
-            }
-
-            let is_valid = auth::verify_password(&form.password_plain, &hash_guardado)?;
-
-            if is_valid {
-                let now = chrono::Utc::now().to_rfc3339();
-                conn.execute(
-                    "UPDATE users SET last_login_at = ?1 WHERE id = ?2;",
-                    rusqlite::params![&now, &user_id],
-                )
-                .map_err(|e| e.to_string())?;
-
-                println!("🔓 [Auth] Login exitoso para el usuario: {}", form.username);
-
-                // Registrar la sesión activa (los commands de administración
-                // verifican el rol desde este estado, no desde el frontend).
-                *session_state.0.lock().map_err(|_| "Lock poisoned")? = Some(SessionUser {
-                    user_id: user_id.clone(),
-                    username: form.username.clone(),
-                    role: role.clone(),
-                });
-
-                Ok(AuthResponse {
-                    user_id,
-                    username: form.username,
-                    role,
-                })
-            } else {
-                Err(CommandError::new(ERR_WRONG_PASSWORD))
-            }
-        } else {
-            Err(CommandError::new(ERR_USER_NOT_FOUND))
+    let key = LoginThrottle::key(&form.username);
+    let now = Instant::now();
+    {
+        let mut throttle = throttle_state
+            .0
+            .lock()
+            .map_err(|_| CommandError::internal("Lock poisoned"))?;
+        if let ThrottleStatus::Blocked { retry_after } = throttle.check(&key, now) {
+            return Err(CommandError::new(ERR_LOGIN_THROTTLED)
+                .with_param("retry_after", retry_after.as_secs().max(1).to_string()));
         }
+    }
+
+    let username = form.username.clone();
+
+    super::with_conn(&db_state, |conn| {
+        // Se extraen las columnas y se cierra el statement antes de escribir
+        // auditoría en la misma conexión.
+        let user: Option<(String, String, String, i64)> = {
+            let mut stmt = conn
+                .prepare("SELECT id, password_hash, role, is_active FROM users WHERE username = ?1;")
+                .map_err(|e| e.to_string())?;
+            let mut rows = stmt.query([&username]).map_err(|e| e.to_string())?;
+            match rows.next().map_err(|e| e.to_string())? {
+                Some(row) => Some((
+                    row.get(0).map_err(|e| e.to_string())?,
+                    row.get(1).map_err(|e| e.to_string())?,
+                    row.get(2).map_err(|e| e.to_string())?,
+                    row.get(3).map_err(|e| e.to_string())?,
+                )),
+                None => None,
+            }
+        };
+
+        let Some((user_id, hash_guardado, role, is_active)) = user else {
+            record_login_failure(
+                conn,
+                &throttle_state,
+                &key,
+                &username,
+                None,
+                "user_not_found",
+                now,
+            )?;
+            return Err(CommandError::new(ERR_USER_NOT_FOUND));
+        };
+
+        if is_active == 0 {
+            record_login_failure(
+                conn,
+                &throttle_state,
+                &key,
+                &username,
+                Some(&user_id),
+                "disabled",
+                now,
+            )?;
+            return Err(CommandError::new(ERR_USER_DISABLED));
+        }
+
+        let is_valid = auth::verify_password(&form.password_plain, &hash_guardado)?;
+        if !is_valid {
+            record_login_failure(
+                conn,
+                &throttle_state,
+                &key,
+                &username,
+                Some(&user_id),
+                "wrong_password",
+                now,
+            )?;
+            return Err(CommandError::new(ERR_WRONG_PASSWORD));
+        }
+
+        let login_at = chrono::Utc::now().to_rfc3339();
+        conn.execute(
+            "UPDATE users SET last_login_at = ?1 WHERE id = ?2;",
+            rusqlite::params![&login_at, &user_id],
+        )
+        .map_err(|e| e.to_string())?;
+
+        {
+            let mut throttle = throttle_state
+                .0
+                .lock()
+                .map_err(|_| CommandError::internal("Lock poisoned"))?;
+            throttle.record_success(&key);
+        }
+        super::record_audit(
+            conn,
+            &user_id,
+            "login_success",
+            None,
+            &audit_detail(&username, None),
+        )?;
+
+        println!("🔓 [Auth] Login exitoso para el usuario: {}", username);
+
+        // Registrar la sesión activa (los commands de administración
+        // verifican el rol desde este estado, no desde el frontend).
+        *session_state.0.lock().map_err(|_| "Lock poisoned")? = Some(SessionUser {
+            user_id: user_id.clone(),
+            username: username.clone(),
+            role: role.clone(),
+        });
+
+        Ok(AuthResponse {
+            user_id,
+            username,
+            role,
+        })
     })
+}
+
+fn record_login_failure(
+    conn: &rusqlite::Connection,
+    throttle_state: &State<'_, LoginThrottleState>,
+    key: &str,
+    username: &str,
+    target_user_id: Option<&str>,
+    reason: &str,
+    now: Instant,
+) -> Result<(), CommandError> {
+    let blocked = {
+        let mut throttle = throttle_state
+            .0
+            .lock()
+            .map_err(|_| CommandError::internal("Lock poisoned"))?;
+        throttle.record_failure(key, now)
+    };
+
+    let detail = audit_detail(username, Some(reason));
+    super::record_audit_anon(conn, "login_failed", target_user_id, &detail)?;
+
+    if let Some(delay) = blocked {
+        super::record_audit_anon(
+            conn,
+            "login_throttled",
+            target_user_id,
+            &format!("{} retry_after={}s", detail, delay.as_secs()),
+        )?;
+    }
+    Ok(())
+}
+
+/// Metadata de auditoría: username acotado + motivo. Nunca la contraseña.
+fn audit_detail(username: &str, reason: Option<&str>) -> String {
+    let username: String = username.trim().chars().take(128).collect();
+    match reason {
+        Some(reason) => format!("username={} reason={}", username, reason),
+        None => format!("username={}", username),
+    }
 }
 
 /// Re-verifica la contraseña del usuario de la sesión y, si es correcta,
@@ -1200,6 +1331,153 @@ mod tests {
 
         let err = expect_err(seed_recovery_core(dir.path(), &conn, PHRASE, NEW_PASSWORD));
         assert_eq!(err.code, ERR_SEED_NOT_CONFIGURED, "error: {}", err);
+    }
+
+    // ---- login_user: throttle, auditoría y limpieza de estado ----
+
+    fn login_app(password: &str) -> (tauri::App<tauri::test::MockRuntime>, TempDir) {
+        use std::sync::Mutex;
+        use tauri::Manager;
+
+        let dir = TempDir::new().unwrap();
+        let conn = crate::db::database::init_db(dir.path().to_path_buf()).unwrap();
+        conn.execute(
+            "INSERT INTO users (id, username, password_hash, role, created_at)
+             VALUES ('u-login', 'admin.login', ?1, 'administrador', ?2)",
+            rusqlite::params![
+                auth::hash_password(password).unwrap(),
+                chrono::Utc::now().to_rfc3339()
+            ],
+        )
+        .unwrap();
+
+        let app = tauri::test::mock_app();
+        app.manage(DbState(Mutex::new(Some(conn))));
+        app.manage(SessionState(Mutex::new(None)));
+        app.manage(StepUpState(Mutex::new(None)));
+        app.manage(CryptoState(Mutex::new(Some(Zeroizing::new([1u8; 32])))));
+        app.manage(crate::types::SigningState(Mutex::new(Some(
+            Zeroizing::new([2u8; 32]),
+        ))));
+        app.manage(DataKey(Mutex::new(Some(Zeroizing::new([3u8; 32])))));
+        app.manage(LoginThrottleState(Mutex::new(LoginThrottle::new())));
+        (app, dir)
+    }
+
+    fn login(
+        app: &tauri::App<tauri::test::MockRuntime>,
+        username: &str,
+        password: &str,
+    ) -> Result<AuthResponse, CommandError> {
+        use tauri::Manager;
+
+        login_user(
+            LoginInput {
+                username: username.to_string(),
+                password_plain: Zeroizing::new(password.to_string()),
+            },
+            app.state::<DbState>(),
+            app.state::<SessionState>(),
+            app.state::<StepUpState>(),
+            app.state::<CryptoState>(),
+            app.state::<crate::types::SigningState>(),
+            app.state::<DataKey>(),
+            app.state::<LoginThrottleState>(),
+        )
+    }
+
+    #[test]
+    fn test_login_success_sets_session_clears_keys_and_audits() {
+        let (app, _dir) = login_app("Password123");
+
+        let response = login(&app, "admin.login", "Password123").expect("login");
+        assert_eq!(response.user_id, "u-login");
+        assert!(app.state::<SessionState>().0.lock().unwrap().is_some());
+        assert!(app.state::<CryptoState>().0.lock().unwrap().is_none());
+        assert!(app
+            .state::<crate::types::SigningState>()
+            .0
+            .lock()
+            .unwrap()
+            .is_none());
+        assert!(app.state::<DataKey>().0.lock().unwrap().is_none());
+
+        let db = app.state::<DbState>();
+        let guard = db.0.lock().unwrap();
+        let (action, actor): (String, Option<String>) = guard
+            .as_ref()
+            .unwrap()
+            .query_row(
+                "SELECT action, actor_user_id FROM audit_log ORDER BY id DESC LIMIT 1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(action, "login_success");
+        assert_eq!(actor.as_deref(), Some("u-login"));
+    }
+
+    #[test]
+    fn test_login_failure_audits_without_actor() {
+        let (app, _dir) = login_app("Password123");
+
+        let err = login(&app, "admin.login", "Password-mal").expect_err("debe fallar");
+        assert_eq!(err.code, ERR_WRONG_PASSWORD, "err: {}", err);
+
+        let db = app.state::<DbState>();
+        let guard = db.0.lock().unwrap();
+        let (action, actor, target): (String, Option<String>, Option<String>) = guard
+            .as_ref()
+            .unwrap()
+            .query_row(
+                "SELECT action, actor_user_id, target_user_id
+                 FROM audit_log ORDER BY id DESC LIMIT 1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(action, "login_failed");
+        assert!(actor.is_none(), "un login fallido no tiene actor");
+        assert_eq!(target.as_deref(), Some("u-login"));
+    }
+
+    #[test]
+    fn test_login_blocks_after_five_failures() {
+        let (app, _dir) = login_app("Password123");
+
+        for _ in 0..5 {
+            let err = login(&app, "admin.login", "Password-mal").expect_err("falla");
+            assert_eq!(err.code, ERR_WRONG_PASSWORD);
+        }
+
+        // Incluso con la contraseña correcta, el throttle bloquea.
+        let err = login(&app, "admin.login", "Password123").expect_err("bloqueado");
+        assert_eq!(err.code, ERR_LOGIN_THROTTLED, "err: {}", err);
+        assert!(err.params.contains_key("retry_after"));
+    }
+
+    #[test]
+    fn test_login_unknown_user_audits_without_target() {
+        let (app, _dir) = login_app("Password123");
+
+        let err = login(&app, "no.existe", "cualquiera").expect_err("falla");
+        assert_eq!(err.code, ERR_USER_NOT_FOUND, "err: {}", err);
+
+        let db = app.state::<DbState>();
+        let guard = db.0.lock().unwrap();
+        let (action, actor, target): (String, Option<String>, Option<String>) = guard
+            .as_ref()
+            .unwrap()
+            .query_row(
+                "SELECT action, actor_user_id, target_user_id
+                 FROM audit_log ORDER BY id DESC LIMIT 1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(action, "login_failed");
+        assert!(actor.is_none());
+        assert!(target.is_none());
     }
 
     // ---- register_user (bootstrap): validación server-side ----
