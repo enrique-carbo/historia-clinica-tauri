@@ -1,8 +1,10 @@
 use crate::commands::public_key_at;
 use crate::db::migrations::MIGRATIONS;
+use crate::security::audit_chain::{self, ChainStatus};
 use crate::security::crypto;
 use crate::security::fs_guard;
 use crate::security::seed;
+use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fs;
@@ -34,6 +36,11 @@ pub struct Manifest {
     pub schema_version: u32,
     pub created_at: String,
     pub files: Vec<FileEntry>,
+    /// Head de la cadena de auditoría al crear el respaldo. Firmado dentro
+    /// del manifest; `None` en respaldos anteriores a v003/2.3 (se aceptan,
+    /// pero sin ancla de auditoría).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audit_head_hash: Option<String>,
     #[serde(default)]
     pub signer_user_id: String,
     /// Informativa: no se usa para verificar. La pública con la que se
@@ -54,6 +61,10 @@ struct ManifestSignable<'a> {
     schema_version: u32,
     created_at: &'a str,
     files: &'a [FileEntry],
+    /// Se omite cuando es `None` para que los manifests viejos sigan
+    /// verificando con el mismo material de firma.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    audit_head_hash: Option<&'a str>,
 }
 
 impl Manifest {
@@ -63,6 +74,7 @@ impl Manifest {
             schema_version: self.schema_version,
             created_at: &self.created_at,
             files: &self.files,
+            audit_head_hash: self.audit_head_hash.as_deref(),
         })
         .expect("serializar Manifest nunca falla")
     }
@@ -200,6 +212,7 @@ pub fn create_backup(
         schema_version: MIGRATIONS.len() as u32,
         created_at: chrono::Utc::now().to_rfc3339(),
         files,
+        audit_head_hash: Some(audit_chain::head_hash(conn)?),
         signer_user_id: signer_user_id.to_string(),
         signer_public_key: crypto::public_key_hex(signing_key_bytes),
         signature: String::new(),
@@ -248,7 +261,42 @@ fn validate_file_name(name: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Verifica integridad (SHA-256 por archivo) y compatibilidad de esquema.
+/// Prefijo que permite distinguir un fallo de cadena de otros errores de
+/// validación (para mapearlo a `ERR_BACKUP_AUDIT_INVALID` en el command).
+pub const AUDIT_CHAIN_ERROR_PREFIX: &str = "audit_chain: ";
+
+/// Verifica la cadena de auditoría de una DB y que su head coincida con el
+/// valor firmado en el manifest. `expected` viene de un manifest ya
+/// validado por hashes.
+pub fn verify_audit_head(conn: &Connection, expected: &str) -> Result<(), String> {
+    let status = audit_chain::verify(conn)?;
+    let ChainStatus {
+        ok,
+        head,
+        broken_at,
+        reason,
+        ..
+    } = status;
+
+    if !ok {
+        return Err(format!(
+            "{}la cadena de auditoría del respaldo está rota en el evento #{}: {}",
+            AUDIT_CHAIN_ERROR_PREFIX,
+            broken_at.unwrap_or_default(),
+            reason.unwrap_or_else(|| "motivo desconocido".to_string())
+        ));
+    }
+    if head != expected {
+        return Err(format!(
+            "{}el head de auditoría no coincide con el manifest firmado",
+            AUDIT_CHAIN_ERROR_PREFIX
+        ));
+    }
+    Ok(())
+}
+
+/// Verifica integridad (SHA-256 por archivo), compatibilidad de esquema y,
+/// si el manifest tiene ancla, la cadena de auditoría del respaldo.
 pub fn validate_backup(src: &Path) -> Result<Manifest, String> {
     let manifest = read_manifest(src)?;
 
@@ -296,6 +344,23 @@ pub fn validate_backup(src: &Path) -> Result<Manifest, String> {
 
     if !has_db {
         return Err("El respaldo no incluye la base de datos.".to_string());
+    }
+
+    // Ancla de auditoría (2.3): si el manifest la trae, la DB restaurada
+    // tiene que verificar y terminar en ese head. Los respaldos viejos
+    // (sin `audit_head_hash`) se aceptan como antes.
+    if let Some(expected) = &manifest.audit_head_hash {
+        let conn = Connection::open_with_flags(
+            src.join(DB_FILENAME),
+            OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .map_err(|e| {
+            format!(
+                "No se pudo abrir la DB del respaldo para verificar auditoría: {}",
+                e
+            )
+        })?;
+        verify_audit_head(&conn, expected)?;
     }
 
     Ok(manifest)
@@ -406,6 +471,15 @@ mod tests {
             rusqlite::params![crypto::public_key_hex(&TEST_SK)],
         )
         .unwrap();
+        crate::core::api::record_audit_at(
+            &conn,
+            "u1",
+            "backup_created",
+            None,
+            "fixture",
+            "2026-01-01T00:00:00+00:00",
+        )
+        .unwrap();
         fs::write(dir.path().join(".data_key.master"), b"wrap-master-bytes").unwrap();
         fs::write(dir.path().join(".data_key.u1"), b"wrap-user-bytes").unwrap();
         fs::write(dir.path().join("vault_u1.bin"), b"vault-bytes").unwrap();
@@ -441,6 +515,10 @@ mod tests {
         assert_eq!(manifest.signer_user_id, "u1");
         assert_eq!(manifest.signer_public_key, crypto::public_key_hex(&TEST_SK));
         assert!(!manifest.signature.is_empty());
+        assert_eq!(
+            manifest.audit_head_hash.as_deref(),
+            Some(audit_chain::head_hash(&conn).unwrap().as_str())
+        );
         assert_eq!(
             verify_manifest_signature(&manifest, &conn),
             SignatureStatus::Verified
@@ -640,38 +718,114 @@ mod tests {
     }
 
     #[test]
-    fn test_signature_detects_tampered_manifest() {
+    fn test_signature_detects_tampered_manifest_fields() {
         let (app, conn) = make_installation();
         let dest_parent = TempDir::new().unwrap();
         let (path, _) = create_backup(&conn, app.path(), dest_parent.path(), "u1", &TEST_SK).unwrap();
 
-        // Atacante sofisticado: altera un archivo, recalcula su hash y
-        // reescribe el manifest (los hashes pasan) sin poder firmar.
-        let db_path = path.join(DB_FILENAME);
-        let mut bytes = fs::read(&db_path).unwrap();
-        bytes[10] ^= 0xFF;
-        fs::write(&db_path, &bytes).unwrap();
-
+        // Atacante que altera un campo del manifest sin poder firmar.
         let mut manifest = read_manifest(&path).unwrap();
-        manifest
-            .files
-            .iter_mut()
-            .find(|f| f.name == DB_FILENAME)
-            .unwrap()
-            .sha256 = sha256_hex(&bytes);
+        manifest.app_version = "99.0.0".to_string();
         fs::write(
             path.join(MANIFEST_FILENAME),
             serde_json::to_vec_pretty(&manifest).unwrap(),
         )
         .unwrap();
 
-        // La validación de hashes sola pasa…
+        // Los hashes y la cadena de la DB siguen bien…
         let checked = validate_backup(&path).unwrap();
-        // …pero la firma la delata: llave de u1 conocida, firma no coincide.
+        // …pero la firma del manifest la delata.
         assert!(matches!(
             verify_manifest_signature(&checked, &conn),
             SignatureStatus::Forged(_)
         ));
+    }
+
+    #[test]
+    fn test_validate_detects_tampered_audit_chain() {
+        let (app, conn) = make_installation();
+        let dest_parent = TempDir::new().unwrap();
+        let (path, _) = create_backup(&conn, app.path(), dest_parent.path(), "u1", &TEST_SK).unwrap();
+
+        // Atacante con escritura en el respaldo: rompe la cadena de auditoría
+        // y recalcula el hash del archivo del manifest.
+        let db_path = path.join(DB_FILENAME);
+        {
+            let backup_conn = Connection::open(&db_path).unwrap();
+            backup_conn
+                .execute_batch(
+                    "DROP TRIGGER audit_log_no_update;
+                     UPDATE audit_log SET detail = 'alterado' WHERE id = 1;",
+                )
+                .unwrap();
+        }
+        let bytes = fs::read(&db_path).unwrap();
+        let mut manifest = read_manifest(&path).unwrap();
+        // Al abrir la DB en modo WAL se recrean/borran los sidecars. El
+        // respaldo checkpointed no los necesita; se sacan del manifest para
+        // que la validación llegue a la cadena (que es lo que se testea).
+        for sidecar in ["historia_clinica.db-wal", "historia_clinica.db-shm"] {
+            let _ = fs::remove_file(path.join(sidecar));
+        }
+        manifest
+            .files
+            .retain(|f| !f.name.ends_with("-wal") && !f.name.ends_with("-shm"));
+        let entry = manifest
+            .files
+            .iter_mut()
+            .find(|f| f.name == DB_FILENAME)
+            .unwrap();
+        entry.sha256 = sha256_hex(&bytes);
+        entry.bytes = bytes.len() as u64;
+        fs::write(
+            path.join(MANIFEST_FILENAME),
+            serde_json::to_vec_pretty(&manifest).unwrap(),
+        )
+        .unwrap();
+
+        let err = validate_backup(&path).unwrap_err();
+        assert!(
+            err.contains(AUDIT_CHAIN_ERROR_PREFIX) || err.contains("cadena de auditoría"),
+            "error: {}",
+            err
+        );
+    }
+
+    #[test]
+    fn test_validate_detects_audit_head_mismatch() {
+        let (app, conn) = make_installation();
+        let dest_parent = TempDir::new().unwrap();
+        let (path, _) = create_backup(&conn, app.path(), dest_parent.path(), "u1", &TEST_SK).unwrap();
+
+        let mut manifest = read_manifest(&path).unwrap();
+        manifest.audit_head_hash = Some("0".repeat(64));
+        fs::write(
+            path.join(MANIFEST_FILENAME),
+            serde_json::to_vec_pretty(&manifest).unwrap(),
+        )
+        .unwrap();
+
+        let err = validate_backup(&path).unwrap_err();
+        assert!(err.contains("head de auditoría"), "error: {}", err);
+    }
+
+    #[test]
+    fn test_validate_accepts_legacy_manifest_without_audit_head() {
+        let (app, conn) = make_installation();
+        let dest_parent = TempDir::new().unwrap();
+        let (path, _) = create_backup(&conn, app.path(), dest_parent.path(), "u1", &TEST_SK).unwrap();
+
+        let mut manifest = read_manifest(&path).unwrap();
+        manifest.audit_head_hash = None;
+        fs::write(
+            path.join(MANIFEST_FILENAME),
+            serde_json::to_vec_pretty(&manifest).unwrap(),
+        )
+        .unwrap();
+
+        // Sin ancla no se puede verificar la cadena, pero el respaldo sigue
+        // siendo válido por hashes (la firma se controla por separado).
+        assert!(validate_backup(&path).is_ok());
     }
 
     #[test]

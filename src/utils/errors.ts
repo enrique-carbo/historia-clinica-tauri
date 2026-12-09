@@ -114,6 +114,8 @@ const MESSAGES: Record<string, string | ((params: Params) => string)> = {
     `Firma del manifest inválida: ${p.reason ?? ""}. El respaldo fue alterado o no corresponde a esta instalación; no se puede restaurar.`,
   ERR_BACKUP_UNVERIFIED: (p) =>
     `El respaldo no tiene una firma verificable por esta instalación (${p.reason ?? "firma no verificada"}). Verificá el origen y confirmá la restauración de todos modos.`,
+  ERR_BACKUP_AUDIT_INVALID: (p) =>
+    `La cadena de auditoría del respaldo no coincide con el manifest firmado (${p.reason ?? "integridad no verificada"}). El respaldo fue alterado o está incompleto; no se puede restaurar.`,
 };
 
 /** Extrae `{ code, params }` de un rechazo del backend, si lo es. */

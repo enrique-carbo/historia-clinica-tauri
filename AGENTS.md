@@ -9,15 +9,15 @@ El "porqué" del diseño vive en `README.md` y `docs/` — acá va lo operativo.
 
 ```bash
 cd src-tauri
-cargo test                    # baseline: 251 tests, 0 fallas
+cargo test                    # baseline: 254 tests, 0 fallas
 cargo clippy --all-targets    # baseline: 3 warnings, 0 errores
 cd .. && npx tsc --noEmit     # baseline: sin errores
-pnpm test                     # baseline: 163 tests, 0 fallas (vitest; Node >= 22.12)
+pnpm test                     # baseline: 164 tests, 0 fallas (vitest; Node >= 22.12)
 pnpm version:check            # tauri.conf.json = package.json = Cargo.toml
 ```
 
 - Perfiles Med/Vet: verificar también `FICHIO_PROFILE=vet cargo test`
-  (mismo baseline 251) — build.rs copia el schema del perfil a OUT_DIR;
+  (mismo baseline 254) — build.rs copia el schema del perfil a OUT_DIR;
   `pnpm build` / `pnpm build:vet:frontend` compilan cada lado del frontend.
 
 - Los 3 warnings de clippy son `too_many_arguments` aceptados en
@@ -177,6 +177,12 @@ pnpm version:check            # tauri.conf.json = package.json = Cargo.toml
   recalcula el `blind_index` si el payload trae el campo de identidad y
   mapea el UNIQUE a `ERR_DUPLICATE_PATIENT`. La normalización del documento
   (`normalize_identity_doc`) es compartida: no duplicar variantes.
+- **Respaldos y cadena**: `create_backup` incluye `audit_head_hash` en el
+  manifest firmado; `validate_backup` abre la DB del respaldo y verifica
+  cadena + head, y el restore lo revalida tras migrar. Manifests viejos sin
+  head se aceptan pero sin ancla de auditoría. Si agregás un campo al
+  manifest, sumalo a `ManifestSignable` con `skip_serializing_if` para no
+  romper las firmas viejas.
 - **Errores de commands**: todo `#[tauri::command]` devuelve
   `Result<_, CommandError>` (`src-tauri/src/error.rs`): el texto para el
   usuario **no viaja desde Rust**, viaja un código estable

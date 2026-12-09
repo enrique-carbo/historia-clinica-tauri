@@ -5,8 +5,8 @@ use tauri::{AppHandle, Manager, State};
 use super::{clear_step_up, record_audit, require_admin, require_step_up, with_conn};
 use crate::db;
 use crate::error::{
-    CommandError, ERR_BACKUP_SIGNATURE_INVALID, ERR_BACKUP_UNVERIFIED, ERR_DB_NOT_INITIALIZED,
-    ERR_SIGNING_KEY_MISSING, ERR_STORAGE_PATH,
+    CommandError, ERR_BACKUP_AUDIT_INVALID, ERR_BACKUP_SIGNATURE_INVALID, ERR_BACKUP_UNVERIFIED,
+    ERR_DB_NOT_INITIALIZED, ERR_SIGNING_KEY_MISSING, ERR_STORAGE_PATH,
 };
 use crate::security::backup;
 use crate::types::{CryptoState, DataKey, DbState, SessionState, SigningState, StepUpState};
@@ -160,7 +160,14 @@ fn validate_with_signature(
     conn: &rusqlite::Connection,
     src: &Path,
 ) -> Result<BackupValidation, CommandError> {
-    let manifest = backup::validate_backup(src)?;
+    let manifest = backup::validate_backup(src).map_err(|e| {
+        match e.strip_prefix(backup::AUDIT_CHAIN_ERROR_PREFIX) {
+            Some(reason) => {
+                CommandError::new(ERR_BACKUP_AUDIT_INVALID).with_param("reason", reason.to_string())
+            }
+            None => CommandError::from(e),
+        }
+    })?;
     match backup::verify_manifest_signature(&manifest, conn) {
         backup::SignatureStatus::Verified => Ok(BackupValidation {
             manifest,
@@ -348,6 +355,23 @@ pub fn restore_backup(
                     e
                 ))
             })?;
+
+            // El respaldo ya se validó antes de tocar nada; esta es una
+            // segunda verificación sobre la DB reabierta y migrada.
+            if let Some(expected) = manifest.audit_head_hash.as_deref() {
+                if let Err(e) = backup::verify_audit_head(&conn, expected) {
+                    let reason = e
+                        .strip_prefix(backup::AUDIT_CHAIN_ERROR_PREFIX)
+                        .unwrap_or(e.as_str())
+                        .to_string();
+                    *db_state
+                        .0
+                        .lock()
+                        .map_err(|_| CommandError::internal("Lock poisoned"))? = Some(conn);
+                    return Err(CommandError::new(ERR_BACKUP_AUDIT_INVALID)
+                        .with_param("reason", reason));
+                }
+            }
 
             *db_state
                 .0

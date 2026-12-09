@@ -90,6 +90,8 @@ pub const ERR_MODULE_SCHEMA_TOO_NEW: &str = "ERR_MODULE_SCHEMA_TOO_NEW";
 pub const ERR_EXPORT_EMPTY: &str = "ERR_EXPORT_EMPTY";
 pub const ERR_BACKUP_SIGNATURE_INVALID: &str = "ERR_BACKUP_SIGNATURE_INVALID";
 pub const ERR_BACKUP_UNVERIFIED: &str = "ERR_BACKUP_UNVERIFIED";
+/// La cadena de auditoría del respaldo no coincide con el head firmado.
+pub const ERR_BACKUP_AUDIT_INVALID: &str = "ERR_BACKUP_AUDIT_INVALID";
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct CommandError {

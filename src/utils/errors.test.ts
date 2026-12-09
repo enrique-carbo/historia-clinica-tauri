@@ -43,6 +43,15 @@ describe("formatError", () => {
     );
   });
 
+  it("explica un respaldo con auditoría alterada", () => {
+    expect(
+      formatError({
+        code: "ERR_BACKUP_AUDIT_INVALID",
+        params: { reason: "head no coincide" },
+      }),
+    ).toContain("cadena de auditoría");
+  });
+
   it("explica el documento duplicado", () => {
     expect(formatError({ code: "ERR_DUPLICATE_PATIENT" })).toContain(
       "documento de identidad",

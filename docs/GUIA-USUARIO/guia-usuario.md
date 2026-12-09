@@ -397,6 +397,8 @@ que elegiste — **guardalo junto a tu frase semilla**.
 
 **Restaurar respaldo**: **"Elegir carpeta de respaldo…"** → resumen (fecha,
 versión, `integridad ✓ · firma ✓`) → **"Restaurar y cerrar sesión"**. La app
+también verifica el **sello de auditoría** del respaldo: si la cadena de
+eventos no coincide con el manifest firmado, bloquea la restauración. La app
 cierra la sesión y te deja en la pantalla de entrada: entrá con una
 **contraseña del respaldo** (o la frase semilla).
 

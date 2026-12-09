@@ -92,7 +92,9 @@ el checklist.
    (Admin → Respaldos → Validar → Restaurar). Verificar: la validación
    dice `verified` (o `unverifiable` si el firmante no está en esta
    instalación), la app vuelve al login, se entra con una contraseña del
-   respaldo y las fichas/entries están completas.
+   respaldo y las fichas/entries están completas. Si el respaldo fue creado
+   por esta versión o posterior, también debe verificar el
+   `audit_head_hash` (cadena de auditoría); un error ahí bloquea el restore.
    - Sirve también para detectar que un cambio de formato de manifest
      rompió los respaldos viejos (ver "Compatibilidad hacia atrás").
 7. **Publicar**: release con instaladores + notas de versión (qué cambió
