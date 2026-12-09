@@ -1,5 +1,7 @@
 # Release y actualizaciones
 
+Notas y checklist de la versión actual: **[`releases/v0.4.0.md`](./releases/v0.4.0.md)**.
+
 Procedimiento operativo para publicar una versión. La política de update
 (al usuario final) vive en README §"Versiones y actualizaciones" — acá va
 el checklist.

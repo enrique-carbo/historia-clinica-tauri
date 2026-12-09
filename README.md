@@ -158,6 +158,8 @@ Baselines exactos y checklist de verificación: **`AGENTS.md` §Verificación**.
 
 ## 🔄 Versiones y actualizaciones
 
+Notas de la versión actual: **[`docs/releases/v0.4.0.md`](./docs/releases/v0.4.0.md)**.
+
 **Fuente única de versión**: `src-tauri/tauri.conf.json`. Tras un bump ahí,
 sincronizar las otras dos copias (`package.json`, `src-tauri/Cargo.toml`):
 
