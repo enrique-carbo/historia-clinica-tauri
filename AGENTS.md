@@ -279,7 +279,8 @@ pnpm version:check            # tauri.conf.json = package.json = Cargo.toml
   de dictado por voz en notas SOAP: tinyasr on-device en español,
   `module-dictado` build-time, captura e inferencia en Rust, solo borrador
   editable en S/O/A/P (nunca auto-firma), modelo ~31 MiB bundleado sin
-  commitearlo, spike de precisión clínica previo obligatorio.
+  commitearlo, validación clínica/micrófono integrada en Fase 1 (sin spike
+  separado; demo web ya probada).
 - `docs/cumplimientos.md` — marco legal (Ley 26.529, Argentina): qué
   garantiza el sistema, qué queda a cargo del profesional; no es
   asesoramiento legal, revisión anual.

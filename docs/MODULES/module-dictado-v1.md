@@ -3,8 +3,10 @@
 ### v1 — 2026-12-30 | Idea / diseño preliminar — **no implementado**
 
 > **Estado**: idea documentada. No hay código, módulo ni modelo empaquetado.
-> Antes de implementar hay que correr un **spike** de validación (§7) con
-> audio clínico real en español.
+> **Decisión 2026-12-30**: no se hace un spike separado — la demo web oficial
+> se probó manualmente con muy buen resultado en español general. La
+> validación con micrófono real y español clínico se integra como criterio
+> de salida en la Fase 1 (§7, §9).
 >
 > **Ruta 1**: módulo compilado con feature flag build-time (propuesta:
 > `module-dictado`), activable por instalación como `solicitudes`
@@ -52,14 +54,14 @@ Core; el módulo no escribe `entries` ni toca la DataKey.
 - **VAD**: `silero_vad.onnx.gz` (~1.9 MiB), obligatorio para
   `Models::load`/`load_file`.
 - **Formato (opcional)**: `tinypar.tpar.gz` (~0.7 MiB) para párrafos;
-  probablemente innecesario en campos cortos SOAP — decidir en el spike.
+  probablemente innecesario en campos cortos SOAP — decidir en Fase 1.
 - **Precisión publicada (español)**: FLEURS 5.7 WER / 2.0 CER; Common Voice
   17 7.6 / 2.7 — competitivo con MLKit/Apple. Es audio general, **no**
   español clínico (§7).
 - **Demo web**: [dkaraush.github.io/tinyasr/web](https://dkaraush.github.io/tinyasr/web/).
   Probada manualmente el 2026-12-30 con resultado muy bueno en español
   general (señal cualitativa positiva de motor + UX de streaming; el demo
-  corre en WASM y no reemplaza la validación clínica del spike, §7).
+  corre en WASM y no reemplaza la validación clínica de Fase 1, §7).
 - **API relevante**:
   - `Models::load_file(asr, vad)` (o `load` desde bytes) — cargar una vez y
     compartir entre sesiones; `set_threads(n)` para limitar CPU.
@@ -67,7 +69,7 @@ Core; el módulo no escribe `entries` ni toca la DataKey.
     (`Event::Partial`), commits por oración (`Event::Commit`), fin de turno
     (`Event::Eou`), `finish()`.
   - `Transcription` — segunda pasada de contexto completo sobre audio ya
-    grabado (alternativa push-to-talk pura; decidir en el spike).
+    grabado (alternativa push-to-talk pura; decidir en Fase 1).
   - `set_context_phrases(&[&str], score)` / `set_context` — sesgo
     contextual para vocabulario médico (mejora post-v1, §9).
   - Entrada: PCM **mono `f32` a 16 kHz** (`SAMPLE_RATE`); el backend
@@ -127,7 +129,7 @@ módulo; decidir en implementación según latencia medida.
   ficha), por cada textarea de S/O/A/P. No aparece en título ni en otros
   templates.
 - Flujo: grabar (click para iniciar, click para detener; evaluar si
-  push-to-talk o toggle en el spike) → parciales visibles → al detener se
+  push-to-talk o toggle en Fase 1) → parciales visibles → al detener se
   inserta el texto final en el campo: reemplaza selección si la hay o se
   inserta en el cursor; sigue siendo un `textarea` normal y editable.
 - Estados visibles: grabando (tiempo/indicador), transcribiendo, modelo
@@ -181,20 +183,27 @@ módulo; decidir en implementación según latencia medida.
   también (misma feature, sin `#[cfg]` por perfil en el Core) o se deja
   fuera en v1.
 
-## 7. Precisión y validación (spike previo obligatorio)
+## 7. Precisión y validación (integrada en Fase 1, sin spike separado)
+
+La demo web oficial (`dkaraush.github.io/tinyasr/web/`) se probó manualmente
+el 2026-12-30 con muy buen resultado en español general: valida motor,
+streaming y UX. En nativo (Rust + SIMD, sin WASM) se espera igual o mejor
+rendimiento. Lo que la demo **no** valida es el español clínico real ni la
+captura de micrófono de la app; eso se verifica temprano dentro de la
+Fase 1, antes de cerrar el módulo.
 
 El mayor riesgo es la **precisión en español clínico real**: fármacos,
 posología (“cada 8 horas”, “mg”), abreviaturas (“TA 130/80”, “c/12h”),
 nombres propios y números fallan más que en los benchmarks generales.
 
-**Criterios de aceptación del spike** (a ajustar antes de codear la feature
-completa):
+**Criterios de salida de Fase 1** (medición temprana con audio real, no
+bloquea empezar a codear):
 
 1. Al menos 5–10 dictados clínicos reales cubriendo S/O/A/P (audio real del
    profesional objetivo), en Linux y Windows.
 2. Medir errores por campo SOAP y, en especial, terminología/números; el
    criterio es que **ahorre tiempo neto** frente a tipear y corregir a mano.
-   Si se corrige en exceso, no shippear todavía.
+   Si se corrige en exceso, no se shippea todavía.
 3. Latencia percibida aceptable para texto parcial y final; CPU y RAM
    medidos (modelo ~120 MiB) sin congelar la UI.
 4. Permisos de micrófono y dispositivo funcionando de punta a punta en los
@@ -228,12 +237,11 @@ definir con cuidado para no persistir datos de paciente).
 
 **Fases**
 
-- **Fase 0 — Spike** (branch aparte): prototipo Rust + `cpal` + tinyasr,
-  modelo `en-es-it-pt`, `"es"` fijo, streaming; medir con audio clínico
-  real (§7). Sin tocar UI ni `main`.
 - **Fase 1 — Backend del módulo**: feature `module-dictado`, estado del
   motor/modelo, captura `cpal`, sesión streaming, commands/eventos, errores
-  `ERR_DICTADO_*` + `formatError()`, tests. `migrate` no-op.
+  `ERR_DICTADO_*` + `formatError()`, tests. `migrate` no-op. Incluye la
+  validación temprana con micrófono real y español clínico (§7) antes de
+  cerrar la fase.
 - **Fase 2 — UI SOAP**: botón por textarea en `EntryForm`, estados,
   inserción, auto-lock/cancelación, tests de componente.
 - **Fase 3 — Empaquetado**: fijar versión/SHA-256, descarga en release y
@@ -243,13 +251,13 @@ definir con cuidado para no persistir datos de paciente).
   `Transcription` vs streaming, eventual habilitación comercial del módulo
   (`docs/licensing.md`).
 
-**Decisiones abiertas** (a cerrar con el spike)
+**Decisiones abiertas** (a cerrar durante Fase 1)
 
 | Decisión | Opciones | Propuesta |
 |---|---|---|
 | Captura de audio | `cpal` en Rust vs `getUserMedia` en webview | `cpal` en Rust |
-| Modo de grabación | Toggle vs push-to-talk | Toggle (evaluar en spike) |
-| Pasada | Streaming `Session` vs `Transcription` (push-to-talk) | Streaming; comparar en spike |
+| Modo de grabación | Toggle vs push-to-talk | Toggle (evaluar en Fase 1) |
+| Pasada | Streaming `Session` vs `Transcription` (push-to-talk) | Streaming; comparar en Fase 1 |
 | Modelo | Bundle en release vs descarga on-demand | Bundle en release (offline) |
 | Feature default | On vs off / módulo opcional | Módulo opcional; default a definir con costo de instalador |
 | Perfiles | Solo Med vs Med + Vet | Med en v1; Vet a decidir |
@@ -258,8 +266,8 @@ definir con cuidado para no persistir datos de paciente).
 
 ## 10. Riesgos
 
-- **Precisión clínica insuficiente** → spike con criterio de “ahorra tiempo
-  neto”; si no, no se shippea.
+- **Precisión clínica insuficiente** → validación temprana en Fase 1 con
+  criterio de “ahorra tiempo neto”; si no, no se shippea.
 - **Peso del instalador y del repo** → modelo fuera de git, pinned por
   SHA-256, bundleado solo si el módulo compilado lo incluye.
 - **Permisos/ecosistema de audio por SO** → probar los tres SO antes de

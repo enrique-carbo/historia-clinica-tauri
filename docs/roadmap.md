@@ -131,7 +131,8 @@ CoreApi → solicitudes → teleconsulta → sync.
       `docs/MODULES/module-dictado-v1.md` — tinyasr on-device solo en
       español, módulo opcional build-time, captura/inferencia en Rust,
       borrador editable en S/O/A/P (nunca auto-firma), modelo ~31 MiB
-      bundleado; requiere spike de precisión clínica antes de implementar
+      bundleado; validación clínica/micrófono integrada en Fase 1 (sin
+      spike separado; demo web ya probada)
 
 ### ⬜ Fase 6: Interoperabilidad (Futuro)
 - [ ] Motor de exportación JSON y traducción a estándares FHIR (IA-Driven)
