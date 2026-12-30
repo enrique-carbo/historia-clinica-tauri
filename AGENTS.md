@@ -281,12 +281,13 @@ pnpm version:check            # tauri.conf.json = package.json = Cargo.toml
   autocontenidas; filiación/profesional vía `ModuleContext`; resultado en la
   SOAP del Core; sin reimpresión: si hace falta se crea otra solicitud).
 - `docs/MODULES/module-dictado-v1.md` — diseño del módulo de dictado por
-  voz en notas SOAP (tinyasr on-device en español): **Fases 1 (backend) y
-  2 (UI en `EntryForm` + cancelación en auto-lock/logout) implementadas**
-  (`modules/dictado/`, `hooks/useDictado.ts`, `utils/dictado.ts`,
-  commands/eventos `dictado_*`, feature `module-dictado` default on,
-  `cpal` + modelo ~31 MiB fuera de git); Fase 3 empaquetado en release
-  pendiente. Solo borrador editable en S/O/A/P, nunca auto-firma.
+  voz en notas SOAP (tinyasr on-device en español): **Fases 1 (backend), 2
+  (UI en `EntryForm` + cancelación en auto-lock/logout) y 3 (empaquetado +
+  licencias) implementadas** (`modules/dictado/`, `hooks/useDictado.ts`,
+  `utils/dictado.ts`, commands/eventos `dictado_*`, feature
+  `module-dictado` default on, `cpal` + modelo ~31 MiB fuera de git salvo
+  `.gitkeep`, `bundle.resources`, `release.yml` Linux+Windows). Solo
+  borrador editable en S/O/A/P, nunca auto-firma.
 - `docs/cumplimientos.md` — marco legal (Ley 26.529, Argentina): qué
   garantiza el sistema, qué queda a cargo del profesional; no es
   asesoramiento legal, revisión anual.

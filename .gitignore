@@ -24,5 +24,7 @@ dist-ssr
 *.sw?
 
 # Modelos de dictado (tinyasr/Silero VAD): ~32 MiB, se descargan con
-# scripts/fetch-dictado-models.mjs y no se commitean.
-src-tauri/resources/dictado/
+# scripts/fetch-dictado-models.mjs y no se commitean. Se conserva el
+# .gitkeep para que `bundle.resources` exista también en checkout limpio.
+src-tauri/resources/dictado/*
+!src-tauri/resources/dictado/.gitkeep

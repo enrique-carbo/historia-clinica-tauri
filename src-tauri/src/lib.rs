@@ -58,6 +58,9 @@ pub fn run() {
                     }
                 }
                 if let Ok(resource_dir) = app.path().resource_dir() {
+                    // `bundle.resources` preserva la ruta relativa al
+                    // tauri.conf.json: $RESOURCE/resources/dictado/...
+                    model_dirs.push(resource_dir.join("resources").join("dictado"));
                     model_dirs.push(resource_dir.join("dictado"));
                 }
                 model_dirs.push(app_data_dir.join("dictado"));

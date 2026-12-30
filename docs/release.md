@@ -23,41 +23,48 @@ el checklist.
      `src-tauri/Cargo.toml`; `LICENSE` en la raíz.
 3. **Commit** con la versión (ej. `Release v0.2.0`) y tag
    `v0.2.0`.
-4. **Builds de bundle** por plataforma (cada perfil, en su SO):
-   ```bash
-   pnpm build:med    # Fichio Care  → src-tauri/target/release/bundle/
-   pnpm build:vet    # Fichio Vet   → ídem (productName distinto)
-   ```
-   Targets Linux: `.deb` + AppImage (evitar `targets: "all"` en CI —
-   compila cross sin probar).
-   - ⚠️ **Piso de glibc = versión de SO donde se buildea**: los assets
-     Linux se compilan en la máquina de dev (Ubuntu 24.04 → glibc
-     2.39), así que corren en **Debian 13 / Ubuntu 24.04 / LMDE 7 o
-     superiores** (y derivados recientes: Fedora, Arch…). En Debian 12
-     / LMDE 6 / Ubuntu 22.04 no arrancan — ni el `.deb` ni el
-     AppImage, es el mismo binario — con
+4. **Builds de bundle en GitHub Actions (Linux + Windows)**:
+   `.github/workflows/release.yml` compila **todo** en Actions — no se
+   buildean releases en la máquina local. Se dispara con tag `v*` o
+   `workflow_dispatch`:
+   - **Linux** (`ubuntu-24.04`): instala dependencias de Tauri/ALSA y
+     herramientas de AppImage, corre `pnpm fetch:dictado` (descarga y
+     verifica SHA-256 de los modelos) y compila Care (med) y Vet (vet) con
+     los targets de `tauri.conf.json` → `.deb` + `.AppImage`. Cada perfil
+     se copia a `dist-linux/` antes de buildear el siguiente (el bundler
+     de AppImage limpia su carpeta entre runs) y se normalizan espacios a
+     puntos en los nombres.
+   - **Windows** (`windows-latest`): corre `pnpm fetch:dictado` y compila
+     Care y Vet con `--bundles nsis` → `.exe` en `dist-windows/`, mismo
+     renombre.
+   - **Modelos y licencias**: `pnpm fetch:dictado` deja los modelos
+     (~32 MiB) en `src-tauri/resources/dictado/`; `bundle.resources` los
+     empaqueta junto a `resources/licenses/` y
+     `resources/THIRD_PARTY_NOTICES.md`. El directorio tiene un `.gitkeep`
+     versionado para que el build compile sin modelos en dev/CI.
+   - **Artifacts**: `installers-linux` (`.deb` + `.AppImage`) e
+     `installers-windows` (`.exe`). En tags, si el release ya existe, el
+     workflow los adjunta solo (`gh release upload --clobber`); si no
+     existe, crear el release en la web y volver a correr el workflow (o
+     subir los archivos desde los artifacts).
+   - ⚠️ **Piso de glibc = versión del runner Linux**: `ubuntu-24.04`
+     (glibc 2.39), así que los assets Linux corren en **Debian 13 /
+     Ubuntu 24.04 / LMDE 7 o superiores** (y derivados recientes: Fedora,
+     Arch…). En Debian 12 / LMDE 6 / Ubuntu 22.04 no arrancan — ni el
+     `.deb` ni el AppImage, es el mismo binario — con
      `GLIBC_2.39 not found: fichio-care` / `libgdk-3: GLIBC_2.38 not
      found`. **Siempre declarar el mínimo en las notas de la release.**
-     - Si algún día un tester necesita un piso más viejo: buildear en
-       un contenedor **`ubuntu:22.04`** (glibc 2.35 → piso Debian 12 /
-       LMDE 6 / Ubuntu 22.04+). No se puede bajar más: Tauri 2 exige
+     - Si algún día un tester necesita un piso más viejo: cambiar el job
+       Linux a un contenedor **`ubuntu:22.04`** (glibc 2.35 → piso Debian
+       12 / LMDE 6 / Ubuntu 22.04+). No se puede bajar más: Tauri 2 exige
        `libwebkit2gtk-4.1`, inexistente en Ubuntu 20.04 / Debian 11 —
        22.04 es la base más vieja posible.
-   - ⚠️ **El bundler de AppImage limpia `bundle/appimage/` en cada
-     run** — el build del segundo perfil borra el AppImage del primero.
-     Copiá el primero a un lado antes de buildear el segundo y volvé a
-     copiarlo después (los `.deb` no se pisan).
    - med y vet son **coinstalables**: cada perfil fija su
      `mainBinaryName` (`fichio-care` / `fichio-vet`) en su config, así
      que los `.deb` no compiten por `/usr/bin` ni por los iconos.
-   - **Windows se buildea en Actions** (no hay cross desde Linux):
-     `.github/workflows/release.yml` corre por tag `v*` o
-     `workflow_dispatch`, compila Care y Vet con `--bundles nsis` en
-     `windows-latest` y sube los `.exe` como artifact (y al release si
-     ya existe). Orden recomendado para tags nuevos: **publicá el
-     release en la web primero** (con el tag nuevo) — cuando Actions
-     termine, adjunta los `.exe` solo; si no, se bajan del artifact
-     `installers-windows` y se suben a mano.
+   - Un build local de release (solo para depurar) requiere
+     `libasound2-dev` + `pnpm fetch:dictado`; no forma parte del proceso
+     de publicación.
 5. **Smoke test del instalador en una máquina/entorno limpio**: instalar,
    abrir, login con un usuario existente (la base debe sobrevivir la
    reinstalación), crear 1 entry, exportar.

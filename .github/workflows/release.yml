@@ -1,18 +1,115 @@
 name: Release
 
-# Builds de release por tag (los binarios se adjuntan al release si ya
-# existe) o manuales con workflow_dispatch (validación sin tag).
-# Linux se buildea local (docs/release.md paso 4); este workflow solo
-# compila Windows, que exige Windows nativo (no hay cross desde Linux).
+# Builds de release (Linux .deb + AppImage y Windows NSIS) por tag o manuales
+# con workflow_dispatch (validación sin tag). Linux y Windows se compilan en
+# Actions; los binarios se adjuntan al release si ya existe.
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
 
 permissions:
-  contents: write # subir los .exe al release (GH_TOKEN)
+  contents: write # subir instaladores al release (GH_TOKEN)
 
 jobs:
+  linux:
+    name: "Linux (deb + AppImage: Fichio Care + Fichio Vet)"
+    # Mismo piso que el build histórico de dev: Ubuntu 24.04 → glibc 2.39
+    # (Debian 13 / Ubuntu 24.04 / LMDE 7 o superiores; ver docs/release.md).
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Dependencias de sistema (Tauri/webkit/ALSA/AppImage)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            librsvg2-dev \
+            libayatana-appindicator3-dev \
+            libssl-dev \
+            libasound2-dev \
+            libxdo-dev \
+            patchelf \
+            libfuse2t64
+
+      - name: Instalar dependencias
+        run: pnpm install --frozen-lockfile
+
+      - name: Descargar modelos de dictado (verifica SHA-256)
+        run: pnpm fetch:dictado
+
+      - name: "Build Fichio Care (med → deb + AppImage)"
+        run: pnpm exec tauri build
+        env:
+          FICHIO_PROFILE: med
+
+      - name: Guardar instaladores de Care (staging)
+        run: |
+          mkdir -p dist-linux
+          cp src-tauri/target/release/bundle/deb/*.deb dist-linux/
+          cp src-tauri/target/release/bundle/appimage/*.AppImage dist-linux/
+
+      - name: "Build Fichio Vet (vet → deb + AppImage)"
+        run: pnpm exec tauri build --config profiles/vet/tauri.json
+        env:
+          FICHIO_PROFILE: vet
+
+      # El bundler de AppImage limpia bundle/appimage/ en cada run; Care ya
+      # fue copiado al staging antes de este build.
+      - name: Guardar instaladores de Vet (staging)
+        run: |
+          cp src-tauri/target/release/bundle/deb/*.deb dist-linux/
+          cp src-tauri/target/release/bundle/appimage/*.AppImage dist-linux/
+
+      - name: Normalizar nombres (espacios → puntos)
+        run: |
+          cd dist-linux
+          for f in *; do
+            nf="${f// /.}"
+            [ "$f" = "$nf" ] || mv "$f" "$nf"
+          done
+          ls -lh
+
+      - name: Subir artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: installers-linux
+          path: |
+            dist-linux/*.deb
+            dist-linux/*.AppImage
+          if-no-files-found: error
+
+      - name: Adjuntar .deb/.AppImage al release (solo tags)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist-linux/* --clobber
+          else
+            echo "El release $TAG no existe todavía."
+            echo "Crealo en la web y subí los instaladores desde el artifact 'installers-linux',"
+            echo "o volvé a correr este workflow con el release publicado."
+          fi
+
   windows:
     name: "Windows (NSIS: Fichio Care + Fichio Vet)"
     runs-on: windows-latest
@@ -37,6 +134,9 @@ jobs:
       - name: Instalar dependencias
         run: pnpm install --frozen-lockfile
 
+      - name: Descargar modelos de dictado (verifica SHA-256)
+        run: pnpm fetch:dictado
+
       # Ojo: FICHIO_PROFILE va en bloque `env:` — los prefijos bash del
       # package.json (build:med/build:vet) no corren en Windows.
       # `--bundles nsis` pisa los targets Linux de tauri.conf.json.
@@ -45,9 +145,6 @@ jobs:
         env:
           FICHIO_PROFILE: med
 
-      # Copiamos a un staging entre builds: el bundler de AppImage en
-      # Linux limpia su dir de salida por perfil, así que no confiamos
-      # en que el dir de nsis conserve el binario del build anterior.
       - name: Guardar instalador de Care
         shell: bash
         run: |

@@ -127,7 +127,7 @@ CoreApi → solicitudes → teleconsulta → sync.
   - [x] Diseño v5: `docs/MODULES/plugin-teleconsulta-v1.md` — chat + pago QR/transferencia (confirmación manual); la SOAP la escribe el profesional en el Core; paciente = usuario `role: 'paciente'` con DataKey ausente estructuralmente; DB propia del módulo (`docs/module-contract.md`)
   - [x] P0 Core: `unlock_vault` role-aware + `change_password` sin rewrap + `grant_patient_access` (`users.entity_id`, alta lazy desde la ficha) + reset de contraseña sin wrap para paciente + vista paciente = username/contraseña (sin entries/EHR; la deuda `require_session` de fase 4 M1 quedó resuelta) — 2026-10-11
   - [ ] Hitos P1–P5 del diseño (P4 — sync — depende de fase 4, M1–M3)
-- [ ] **5c — Dictado por voz en notas SOAP**:
+- [x] **5c — Dictado por voz en notas SOAP**:
       `docs/MODULES/module-dictado-v1.md` — tinyasr on-device solo en
       español, módulo opcional build-time, captura/inferencia en Rust,
       borrador editable en S/O/A/P (nunca auto-firma), modelo ~31 MiB
@@ -144,7 +144,11 @@ CoreApi → solicitudes → teleconsulta → sync.
         cursor/selección, error traducido, cancelación al cambiar
         paciente/categoría/desmontar y en `useVaultLock`
         (auto-lock/logout/restore), tests de componente y utils — 2026-12-30
-  - [ ] Fase 3 — Empaquetado: `bundle.resources` en release + licencias
+  - [x] Fase 3 — Empaquetado: `bundle.resources` (`resources/dictado/` con
+        `.gitkeep`, `resources/licenses/` y `THIRD_PARTY_NOTICES.md`),
+        `release.yml` con jobs Linux (`.deb` + AppImage) y Windows (NSIS)
+        que descargan/verifican el modelo con `pnpm fetch:dictado`, docs de
+        release sin builds locales — 2026-12-30
 
 ### ⬜ Fase 6: Interoperabilidad (Futuro)
 - [ ] Motor de exportación JSON y traducción a estándares FHIR (IA-Driven)

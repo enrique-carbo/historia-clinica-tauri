@@ -1,14 +1,15 @@
 # 🧩 Módulo: Dictado por Voz en Notas SOAP (tinyasr)
 
-### v1 — 2026-12-30 | Fases 1 (backend) y 2 (UI SOAP) implementadas — Fase 3 pendiente
+### v1 — 2026-12-30 | Fases 1, 2 y 3 implementadas
 
 > **Estado**: Fase 1 backend (`src-tauri/src/modules/dictado/`,
 > `commands/dictado_commands.rs`, feature `module-dictado` default on, 13
-> tests) y Fase 2 UI (`hooks/useDictado.ts`, `utils/dictado.ts`,
-> `EntryForm` + cancelación en `useVaultLock`, 11 tests frontend) operativas.
-> Falta el empaquetado del modelo en release (Fase 3) y la prueba con
-> micrófono/clínica real. El modelo NO está commiteado (`pnpm
-> fetch:dictado`).
+> tests), Fase 2 UI (`hooks/useDictado.ts`, `utils/dictado.ts`,
+> `EntryForm` + cancelación en `useVaultLock`, 11 tests frontend) y Fase 3
+> empaquetado (`bundle.resources` + `release.yml` Linux/Windows + avisos de
+> licencias) operativas. Probado manualmente en local con micrófono real
+> (resultado aceptable; falta muestra clínica real formal, §7). El modelo NO
+> está commiteado (`pnpm fetch:dictado`).
 > **Decisión 2026-12-30**: no se hace un spike separado — la demo web oficial
 > se probó manualmente con muy buen resultado en español general. La
 > validación con micrófono real y español clínico se integra como criterio
@@ -50,8 +51,13 @@ Core; el módulo no escribe `entries` ni toca la DataKey.
 
 ## 2. Motor: tinyasr
 
-- **Licencia**: tinyasr (código y modelos) Apache-2.0; Silero VAD MIT;
-  modelos entrenados sobre YODAS v3 (CC BY 3.0) → requiere atribución.
+- **Licencia**: el crate `tinyasr 0.1.0` de crates.io es
+  **GPL-3.0-or-later** (compatible con el AGPL-3.0-or-later del proyecto);
+  los modelos tomados del repo (commit `c2e03f…`, posterior al cambio de
+  licencia del 2026-12-29) son **Apache-2.0**; Silero VAD es MIT; los
+  modelos fueron entrenados sobre YODAS v3 (CC BY 3.0) → requiere
+  atribución. Avisos y textos completos en
+  `src-tauri/resources/THIRD_PARTY_NOTICES.md` y `resources/licenses/`.
 - **Implementación**: Rust puro, edition 2024, **cero dependencias**,
   `#![deny(unsafe_code)]`, kernels SIMD (x86_64 AVX2/AVX-VNNI/AVX-512,
   ARM NEON/i8mm, WASM SIMD128), multi-thread opcional.
@@ -94,9 +100,9 @@ Core; el módulo no escribe `entries` ni toca la DataKey.
   privacidad y offline (PHI); los motores del SO no son consistentes en
   Linux/Windows ni redituables para un perfil concreto; WASM obligaría a
   relajar la CSP (`wasm-unsafe-eval`) y a cargar 32 MiB en el webview.
-- **Atribución**: incluir aviso de terceros con Apache-2.0 de tinyasr y
-  YODAS v3 CC BY 3.0 (y MIT de Silero VAD) en el empaquetado y en la
-  documentación de release.
+- **Atribución (implementado)**: `src-tauri/resources/THIRD_PARTY_NOTICES.md`
+  + `resources/licenses/` (GPL-3.0 del crate, Apache-2.0 de modelos, MIT de
+  Silero VAD) empaquetados como `bundle.resources` en ambos SO.
 
 ## 3. Arquitectura
 
@@ -199,12 +205,16 @@ compilada los tres commands son stubs que devuelven
   y Tauri los bundlea como `resources` del build que incluye el módulo.
   Resultado: offline desde el primer arranque, sin superficie de red en
   runtime. Costo: instalador ~32 MiB más grande.
-- **Fase 1 (implementado)**: `scripts/fetch-dictado-models.mjs` (`pnpm
+- **Implementado (Fases 1 y 3)**: `scripts/fetch-dictado-models.mjs` (`pnpm
   fetch:dictado`) descarga desde el commit fijado de tinyasr, verifica
   `SHA-256` y descomprime a `src-tauri/resources/dictado/` (ignorado por
-  git). Resolución en runtime: `FICHIO_DICTADO_MODEL_DIR` → resource dir →
-  app data dir → `resources/dictado` (solo debug). El bundle en release
-  queda para Fase 3.
+  git; solo `.gitkeep` versionado). `.github/workflows/release.yml` corre
+  `pnpm fetch:dictado` en Linux y Windows y `bundle.resources` empaqueta el
+  modelo en `.deb`/`.AppImage`/`.exe`. Verificado localmente en el `.deb`:
+  `/usr/lib/Fichio Care/resources/dictado/en-es-it-pt.tzf` + `silero_vad.onnx`.
+  Resolución en runtime: `FICHIO_DICTADO_MODEL_DIR` → resource dir
+  (`$RESOURCE/resources/dictado`) → app data dir → `resources/dictado`
+  (debug).
 - Alternativa evaluada y no recomendada para v1: descarga on-demand desde la
   app con verificación SHA-256 (instalador liviano, pero requiere HTTP,
   primer uso con red y rompe la promesa offline puro).
@@ -301,9 +311,12 @@ tinyasr (0.1.0 no lo expone).
   cursor/selección, errores traducidos, cancelación en cambio de
   paciente/categoría/desmontaje y en `useVaultLock` (auto-lock/logout/
   restore), tests de componente y utils (11 tests frontend).
-- **Fase 3 — Empaquetado (pendiente)**: `bundle.resources` (med/vet) con
-  descarga/verificación en el release, avisos de licencia/atribución,
-  checklist de release (perms de micrófono, smoke manual), nota de release.
+- **Fase 3 — Empaquetado (✅ 2026-12-30)**: `bundle.resources` incluye
+  `resources/dictado/` (con `.gitkeep` para checkouts limpios),
+  `resources/licenses/` y `THIRD_PARTY_NOTICES.md`; `release.yml` descarga y
+  verifica los modelos y compila Care+Vet en Linux (`.deb`+AppImage) y
+  Windows (NSIS); `docs/release.md` actualizado (sin builds locales de
+  release). Probar smoke/permiso de micrófono en los instaladores.
 - **Fase 4 (post-v1)**: sesgo contextual clínico (actualizar tinyasr),
   evaluación de `Transcription` vs streaming, eventual habilitación
   comercial del módulo (`docs/licensing.md`).
