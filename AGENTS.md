@@ -10,19 +10,23 @@ El "porqué" del diseño vive en `README.md` y `docs/` — acá va lo operativo.
 ```bash
 cd src-tauri
 cargo test                    # baseline: 256 tests, 0 fallas
-cargo clippy --all-targets    # baseline: 3 warnings, 0 errores
+cargo clippy --all-targets    # baseline: 0 warnings (CI corre con -D warnings)
 cd .. && npx tsc --noEmit     # baseline: sin errores
 pnpm test                     # baseline: 164 tests, 0 fallas (vitest; Node >= 22.12)
 pnpm version:check            # tauri.conf.json = package.json = Cargo.toml
 ```
 
 - Perfiles Med/Vet: verificar también `FICHIO_PROFILE=vet cargo test`
-  (mismo baseline 256) — build.rs copia el schema del perfil a OUT_DIR;
-  `pnpm build` / `pnpm build:vet:frontend` compilan cada lado del frontend.
+  (mismo baseline 256) y `cargo test --no-default-features` (binario Free,
+  baseline 235: sin los tests del módulo `solicitudes`) — build.rs copia el
+  schema del perfil a OUT_DIR; `pnpm build` / `pnpm build:vet:frontend`
+  compilan cada lado del frontend. Todo esto corre en CI
+  (`.github/workflows/ci.yml`).
 
-- Los 3 warnings de clippy son `too_many_arguments` aceptados en
-  `unlock_vault`, `seed_recovery` y `create_entry` (los `State<...>` los
-  inyecta Tauri). **No agregar warnings nuevos.**
+- Los 3 `too_many_arguments` de `unlock_vault`, `seed_recovery` y
+  `create_entry` (los `State<...>` los inyecta Tauri) llevan
+  `#[allow(clippy::too_many_arguments)]` explícito. El baseline de clippy
+  es **0 warnings** y la CI corre `-D warnings`: no agregar warnings nuevos.
 - **NO correr `cargo fmt`**: el repo no está formateado; fmt reescribiría
   archivos que no tocaste y arruina el diff.
 - Gestor de paquetes: pnpm. Backend: `cargo` desde `src-tauri/`.

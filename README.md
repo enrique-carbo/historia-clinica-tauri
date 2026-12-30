@@ -17,8 +17,7 @@ La arquitectura está dividida de forma estricta en dos capas de alto rendimient
 - **AES-GCM-256**: Cifrado autenticado para texto médico (entries, nombres, perfil) y para envolver la DataKey en disco.
 - **Ed25519 (Dalek)**: Firma digital asimétrica para garantizar el No-Repudio y validez legal de las notas médicas.
 - **SHA-256**: Hashing determinista para Índices Ciegos, huellas digitales de documentos y hash del export.
-- **Argon2id**: Passwords de usuario y derivación de la Seed Phrase (master wrap).
-- **Argon2id**: Hashing de contraseñas y derivación de claves (KDF) — incluye el envoltorio de la DataKey.
+- **Argon2id**: Hashing de contraseñas y derivación de claves (KDF) — incluye el envoltorio de la DataKey y la derivación de la Seed Phrase (master wrap).
 - **Seed Phrase**: Frase mnemotécnica de 6 palabras en papel para bootstrap y recovery de la DataKey — y para el **break-glass** de recuperación de la contraseña del administrador (auditado). No se persiste en disco.
 - **Respaldos locales**: carpeta `respaldo-{timestamp}/` con `manifest.json` firmado (SHA-256 por archivo + firma Ed25519 del admin); todo el contenido ya va cifrado en reposo.
 
