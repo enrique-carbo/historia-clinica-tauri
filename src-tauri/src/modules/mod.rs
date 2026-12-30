@@ -8,16 +8,23 @@
 #[cfg(feature = "module-solicitudes")]
 pub mod solicitudes;
 
+#[cfg(feature = "module-dictado")]
+pub mod dictado;
+
 use crate::core::module::Module;
 
 /// Registro de composición de los módulos compilados.
 pub fn compiled_modules() -> Vec<Box<dyn Module>> {
-    #[cfg(feature = "module-solicitudes")]
-    {
-        vec![Box::new(solicitudes::SolicitudesModule)]
-    }
-    #[cfg(not(feature = "module-solicitudes"))]
-    {
-        Vec::new()
-    }
+    #[cfg(all(feature = "module-solicitudes", feature = "module-dictado"))]
+    let modules: Vec<Box<dyn Module>> = vec![
+        Box::new(solicitudes::SolicitudesModule),
+        Box::new(dictado::DictadoModule),
+    ];
+    #[cfg(all(feature = "module-solicitudes", not(feature = "module-dictado")))]
+    let modules: Vec<Box<dyn Module>> = vec![Box::new(solicitudes::SolicitudesModule)];
+    #[cfg(all(not(feature = "module-solicitudes"), feature = "module-dictado"))]
+    let modules: Vec<Box<dyn Module>> = vec![Box::new(dictado::DictadoModule)];
+    #[cfg(all(not(feature = "module-solicitudes"), not(feature = "module-dictado")))]
+    let modules: Vec<Box<dyn Module>> = Vec::new();
+    modules
 }

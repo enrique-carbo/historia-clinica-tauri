@@ -52,6 +52,21 @@ describe("formatError", () => {
     ).toContain("cadena de auditoría");
   });
 
+  it("traduce los errores del módulo de dictado", () => {
+    expect(formatError({ code: "ERR_DICTADO_MODEL_MISSING" })).toContain(
+      "modelo de dictado",
+    );
+    expect(
+      formatError({
+        code: "ERR_DICTADO_MICROPHONE",
+        params: { detail: "PermissionDenied" },
+      }),
+    ).toContain("PermissionDenied");
+    expect(formatError({ code: "ERR_DICTADO_ALREADY_ACTIVE" })).toContain(
+      "dictado en curso",
+    );
+  });
+
   it("explica el documento duplicado", () => {
     expect(formatError({ code: "ERR_DUPLICATE_PATIENT" })).toContain(
       "documento de identidad",

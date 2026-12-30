@@ -11,8 +11,9 @@ edition = "2021"
 [features]
 # Paywall build-time (Ruta 1): el binario Free compila con
 # `--no-default-features` y no incluye el módulo.
-default = ["module-solicitudes"]
+default = ["module-solicitudes", "module-dictado"]
 module-solicitudes = []
+module-dictado = ["dep:tinyasr", "dep:cpal"]
 
 [lib]
 # The `_lib` suffix may seem redundant but it is necessary
@@ -47,9 +48,19 @@ zeroize = { version = "1", features = ["serde"] }
 hmac = "0.13.0"
 # Trait `Module`/`ModuleContext` async (module-contract.md §3–4).
 async-trait = "0.1"
+# Módulo dictado (`docs/MODULES/module-dictado-v1.md`): ASR on-device y
+# captura de micrófono. Solo compilados con la feature `module-dictado`.
+tinyasr = { version = "0.1.0", optional = true }
+cpal = { version = "0.18", optional = true }
 
 [dev-dependencies]
 tempfile = "3.10"
 # Ejecutor mínimo para testear los traits async sin runtime completo.
 futures-executor = "0.3"
 tauri = { version = "2", features = ["test"] }
+
+# tinyasr hace inferencia pesada (kernels SIMD): sin optimizar, un build de
+# debug corre ~9x más lento que tiempo real. Optimizarlo solo a él mantiene
+# `pnpm dev` usable sin tocar el resto del debug build.
+[profile.dev.package.tinyasr]
+opt-level = 3

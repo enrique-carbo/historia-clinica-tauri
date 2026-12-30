@@ -1,15 +1,22 @@
 # 🧩 Módulo: Dictado por Voz en Notas SOAP (tinyasr)
 
-### v1 — 2026-12-30 | Idea / diseño preliminar — **no implementado**
+### v1 — 2026-12-30 | Fases 1 (backend) y 2 (UI SOAP) implementadas — Fase 3 pendiente
 
-> **Estado**: idea documentada. No hay código, módulo ni modelo empaquetado.
+> **Estado**: Fase 1 backend (`src-tauri/src/modules/dictado/`,
+> `commands/dictado_commands.rs`, feature `module-dictado` default on, 13
+> tests) y Fase 2 UI (`hooks/useDictado.ts`, `utils/dictado.ts`,
+> `EntryForm` + cancelación en `useVaultLock`, 11 tests frontend) operativas.
+> Falta el empaquetado del modelo en release (Fase 3) y la prueba con
+> micrófono/clínica real. El modelo NO está commiteado (`pnpm
+> fetch:dictado`).
 > **Decisión 2026-12-30**: no se hace un spike separado — la demo web oficial
 > se probó manualmente con muy buen resultado en español general. La
 > validación con micrófono real y español clínico se integra como criterio
 > de salida en la Fase 1 (§7, §9).
 >
-> **Ruta 1**: módulo compilado con feature flag build-time (propuesta:
-> `module-dictado`), activable por instalación como `solicitudes`
+> **Ruta 1**: módulo compilado con feature flag build-time
+> (`module-dictado`, default on; `--no-default-features` produce el binario
+> Free sin módulos), activable por instalación como `solicitudes`
 > (`docs/module-contract.md`). El Core sigue mínimo: la IA/OCR es módulo por
 > el Principio Rector (§1 del contrato).
 
@@ -33,7 +40,7 @@ la app (el audio nunca sale del equipo y no se persiste).
 | Texto parcial en vivo + texto final insertado en el campo activo | Auto-submit, auto-firma, creación automática de entries |
 | Borrador editable: reemplaza selección o inserta en el cursor | Editar entries ya firmadas (son inmutables) |
 | Motor y captura de audio en Rust (backend) | Captura en webview (`getUserMedia`) o WASM (descartadas, §3) |
-| Modelo y VAD empaquetados en el build del módulo | Descarga on-demand en runtime (rompe el offline puro) |
+| Modelo y VAD locales (bundle en release, Fase 3; dev con `pnpm fetch:dictado`) | Descarga on-demand en runtime (rompe el offline puro) |
 | Sin DB propia ni persistencia de audio/transcripciones | Historial de dictados, logs de audio, analítica de uso |
 | Gate por módulo + `require_staff()` (solo profesional) | Dictado para rol `paciente` o `asistente` |
 
@@ -52,9 +59,15 @@ Core; el módulo no escribe `entries` ni toca la DataKey.
   pesos con inglés/italiano/portugués; no existe un `.tzf` solo-español más
   chico). Aun así la UI fija `"es"`: no hay selector ni detección.
 - **VAD**: `silero_vad.onnx.gz` (~1.9 MiB), obligatorio para
-  `Models::load`/`load_file`.
+  `Models::load`.
 - **Formato (opcional)**: `tinypar.tpar.gz` (~0.7 MiB) para párrafos;
-  probablemente innecesario en campos cortos SOAP — decidir en Fase 1.
+  innecesario en campos cortos SOAP — no se carga en v1 (--&gt; §9).
+- **Versión usada**: `tinyasr = "0.1.0"` de crates.io (no el `main` de
+  GitHub: el repo pesa ~2 GB por los modelos y no conviene como dependencia
+  git). Soporta TZF1–TZF7 y el modelo actual es TZF3; su API es
+  `Models::load(Files)` / `Session::new(&models, &["es"], Options)`. El
+  `main` (v10) tiene API más nueva y `set_context_phrases`; actualizar el
+  crate cuando publique release es trabajo post-v1.
 - **Precisión publicada (español)**: FLEURS 5.7 WER / 2.0 CER; Common Voice
   17 7.6 / 2.7 — competitivo con MLKit/Apple. Es audio general, **no**
   español clínico (§7).
@@ -62,18 +75,21 @@ Core; el módulo no escribe `entries` ni toca la DataKey.
   Probada manualmente el 2026-12-30 con resultado muy bueno en español
   general (señal cualitativa positiva de motor + UX de streaming; el demo
   corre en WASM y no reemplaza la validación clínica de Fase 1, §7).
-- **API relevante**:
-  - `Models::load_file(asr, vad)` (o `load` desde bytes) — cargar una vez y
-    compartir entre sesiones; `set_threads(n)` para limitar CPU.
-  - `Session::new(&models, "es", Options)` — streaming con parciales
+- **API relevante (0.1.0)**:
+  - `Models::load(Files { asr, vad })` desde bytes (se leen en el hilo de
+    trabajo y se liberan al cargar; `Models::load_file` streaming es del
+    `main` v10) — se carga una vez y se cachea en RAM (~120 MiB);
+    `set_threads(2)` para limitar CPU.
+  - `Session::new(&models, &["es"], Options)` — streaming con parciales
     (`Event::Partial`), commits por oración (`Event::Commit`), fin de turno
-    (`Event::Eou`), `finish()`.
+    (`Event::Eou`), `finish()`. v1 fija `["es"]` y usa `low_cpu: true`
+    (espacia re-decode en vivo; medido ~2× más rápido que default).
   - `Transcription` — segunda pasada de contexto completo sobre audio ya
-    grabado (alternativa push-to-talk pura; decidir en Fase 1).
-  - `set_context_phrases(&[&str], score)` / `set_context` — sesgo
-    contextual para vocabulario médico (mejora post-v1, §9).
+    grabado (alternativa push-to-talk pura; evaluar post-v1).
+  - `set_context_phrases` — no está en 0.1.0 (sí en `main` v10); sesgo
+    contextual clínico queda post-v1 supeditado a actualizar el crate.
   - Entrada: PCM **mono `f32` a 16 kHz** (`SAMPLE_RATE`); el backend
-    resamplea desde la frecuencia del dispositivo.
+    resamplea (lineal con estado) desde la frecuencia del dispositivo.
 - **Por qué no las alternativas**: Web Speech / motores en la nube violan
   privacidad y offline (PHI); los motores del SO no son consistentes en
   Linux/Windows ni redituables para un perfil concreto; WASM obligaría a
@@ -84,63 +100,73 @@ Core; el módulo no escribe `entries` ni toca la DataKey.
 
 ## 3. Arquitectura
 
-**Recomendación**: captura e inferencia en el **backend Rust**; el frontend
-solo recibe texto parcial/final por eventos y llama a acciones gruesas.
+**Implementado (Fase 1)**: captura e inferencia en el **backend Rust**; el
+frontend solo recibe texto parcial/final por eventos y llama a acciones
+gruesas.
 
 | Pieza | Hogar | Por qué |
 |---|---|---|
-| Motor tinyasr + modelos cargados | Estado Tauri del módulo (Rust, feature `module-dictado`) | El audio/PHI nunca cruza el IPC en crudo; carga única (~120 MiB RAM) y sin cambios de CSP |
-| Captura de micrófono | Rust con `cpal` (dependencia nueva) | Evita inconsistencias de `getUserMedia` en WebKitGTK; mismo camino para desktop (mobile: adaptación por target, como el resto) |
-| Sesión de dictado activa | `Mutex<Option<...>>` en el módulo + hilo/`spawn_blocking` | Inferencia no bloquea el IPC ni la UI; al soltar se descarta y `zeroize` de buffers |
-| Modelo + VAD | `bundle.resources` del build del módulo | Offline desde el día 1; no se commitea al repo (§6) |
-| UI | `EntryForm` (botón por textarea SOAP) | Alcance acotado; sin tocar el resto de formularios |
-| DB propia | **No hay** (`migrate` no-op) | No persiste nada: ni audio, ni transcripciones, ni preferencias |
+| Motor tinyasr + modelos cacheados | `DictadoState` (Rust, feature `module-dictado`) | El audio/PHI nunca cruza el IPC en crudo; carga única (~120 MiB RAM) y sin cambios de CSP |
+| Captura de micrófono | `capture.rs` con `cpal` (ALSA en Linux → `libasound2-dev` para compilar) | Evita inconsistencias de `getUserMedia` en WebKitGTK; mismo camino para desktop (mobile: adaptación por target, como el resto) |
+| Sesión de dictado activa | `Mutex<Inner>` + hilo `fichio-dictado` por sesión | Una sola sesión a la vez; inferencia no bloquea el IPC ni la UI; el audio se descarta al detener/cancelar |
+| Modelo + VAD | Archivos en `resources/dictado/` o app data (no commiteados) | `bundle.resources` en release queda para Fase 3 (§6) |
+| UI | `EntryForm` + `useDictado` + `utils/dictado` | Botón de micrófono solo en textareas SOAP; parcial en vivo, inserción en cursor/selección al recibir `final`; sin tocar el resto de formularios |
+| DB propia | **No hay tablas** (`migrate` no-op) | No persiste nada: ni audio, ni transcripciones, ni preferencias. El host abre una `fichio-dictado.db` vacía al activar el módulo |
 
 ### Borde con el contrato de módulos
 
 `module_execute` es JSON por acción; el streaming de audio y los eventos no
-encajan ahí (mandar PCM en base64 sería forzarlo). Propuesta: el módulo
-expone sus **propios commands/eventos Tauri detrás del feature flag**
-(compilados solo con `module-dictado`), documentado como extensión
-explícita de la Ruta 1, y sigue usando `is_module_available`/activación
-para el gate de UI. Si con el tiempo se prefiere unificar, se evalúa una
+encajan ahí (mandar PCM en base64 sería forzarlo). El módulo expone sus
+**propios commands/eventos Tauri detrás del feature flag** (compilados solo
+con `module-dictado`), documentado como extensión explícita de la Ruta 1, y
+usa el gate del `PluginHost` (`ensure_available`: instalado/activo/rol) +
+`require_staff()` en los commands. El descriptor se registra en
+`compiled_modules()` y la UI usa `is_module_available`/activación como
+cualquier módulo. Si con el tiempo se prefiere unificar, se evalúa una
 acción de contrato con transporte binario; hoy no agregar complejidad.
 
-Commands/eventos propuestos (nombres a definir; errores como `ERR_*` +
-`formatError()`):
+Commands/eventos implementados (errores como `ERR_*` + `formatError()`):
 
 | Superficie | Efecto |
 |---|---|
-| `dictado_start { field }` | Gate de módulo + `require_staff()`; valida `field ∈ {subjetivo, objetivo, evaluacion, plan}`; abre micrófono y sesión `"es"` |
-| `dictado_stop` | Cierra la captura, corre `finish()` y emite el texto final |
-| `dictado_cancel` | Corta y descarta audio/parciales sin emitir texto |
-| evento `dictado://partial` | `{ field, text }` (texto aún no final) |
-| evento `dictado://final` | `{ field, text }` (texto final para insertar) |
-| evento `dictado://error` | `{ code, ... }` (`ERR_DICTADO_*`: micrófono, permiso, modelo, sesión) |
+| `dictado_start { field }` | Gate de módulo + `require_staff()`; valida `field ∈ {subjetivo, objetivo, evaluacion, plan}` y existencia del modelo; abre micrófono y sesión `"es"` en hilo aparte |
+| `dictado_stop` | Cierra la captura, corre `finish()` y emite el texto final; idempotente |
+| `dictado_cancel` | Corta y descarta audio/parciales sin emitir texto; idempotente |
+| evento `dictado:partial` | `{ field, text }` (texto aún no final, incluye lo ya confirmado) |
+| evento `dictado:final` | `{ field, text }` (texto final para insertar) |
+| evento `dictado:error` | `{ field, code, params? }` (`ERR_DICTADO_MODEL_*`, `ERR_DICTADO_MICROPHONE`) |
 
-Una sola sesión de dictado a la vez. El modelo se carga en el primer uso
-(en hilo de fondo, con estado "cargando modelo" en UI) o al habilitar el
-módulo; decidir en implementación según latencia medida.
+Una sola sesión de dictado a la vez (`ERR_DICTADO_ALREADY_ACTIVE`). El
+modelo se carga perezosamente en la primera sesión (en el hilo de trabajo;
+medido ~200–300 ms en release) y queda cacheado; el frontend muestra
+"preparando…" hasta el primer `partial`/`final` (Fase 2). Sin la feature
+compilada los tres commands son stubs que devuelven
+`ERR_MODULE_NOT_INSTALLED`.
 
-## 4. UX en `EntryForm`
+## 4. UX en `EntryForm` (implementado, Fase 2)
 
 - El botón de micrófono aparece **solo** cuando la categoría seleccionada
   es `SOAP_NOTE` (incluye el atajo `lockedCategory="SOAP_NOTE"` de la
-  ficha), por cada textarea de S/O/A/P. No aparece en título ni en otros
-  templates.
-- Flujo: grabar (click para iniciar, click para detener; evaluar si
-  push-to-talk o toggle en Fase 1) → parciales visibles → al detener se
-  inserta el texto final en el campo: reemplaza selección si la hay o se
-  inserta en el cursor; sigue siendo un `textarea` normal y editable.
-- Estados visibles: grabando (tiempo/indicador), transcribiendo, modelo
-  cargando, sin permiso de micrófono, modelo faltante. Cancelar descarta
-  todo. Texto de ayuda: “Dictado en español · revisá antes de firmar”.
+  ficha) y `useModuleAvailable("dictado")` es `true`, por cada textarea de
+  S/O/A/P. No aparece en título ni en otros templates.
+- Flujo toggle: click para iniciar (`dictado:partial` se muestra en un
+  panel de estado bajo el textarea, con “Preparando/Escuchando/Transcribiendo/
+  Deteniendo”) → click de nuevo (ícono cuadrado) para detener → al recibir
+  `dictado:final` se inserta el texto en el campo con la selección
+  capturada al iniciar: reemplaza la selección si la había o inserta en el
+  cursor. Sigue siendo un `textarea` normal y editable. Botón X cancela y
+  descarta. Mientras hay dictado activo, los micrófonos de los otros campos
+  y el submit quedan deshabilitados.
+- Error del módulo (modelo faltante, micrófono/permiso, start rechazado):
+  se traduce con `formatError()` en un `Alert` descartable y el formulario
+  vuelve a idle. Texto de ayuda visible: “Dictado en español · revisá antes
+  de firmar”.
 - **Nunca** auto-submit ni auto-firma: el submit sigue siendo el botón
   “Crear Entry” y la validación de campos requeridos de hoy.
-- Al hacer **auto-lock**, `lock_vault`, logout, cambiar de paciente,
-  desmontar el formulario o salir de la categoría SOAP: detener y cancelar
-  el dictado, descartar buffers. No se suspende el auto-lock durante el
-  dictado.
+- Al hacer **auto-lock**, `lock_vault`, logout, restore, cambiar de
+  paciente, cambiar de categoría, desmontar el formulario o desactivar el
+  módulo: `useDictado`/`useVaultLock` llaman a `dictado_cancel` y
+  descartan el parcial. No se suspende el auto-lock durante el dictado.
 - Sin selector de idioma, sin configuración de modelo en settings (v1);
   habilitación por admin como cualquier módulo.
 
@@ -173,6 +199,12 @@ módulo; decidir en implementación según latencia medida.
   y Tauri los bundlea como `resources` del build que incluye el módulo.
   Resultado: offline desde el primer arranque, sin superficie de red en
   runtime. Costo: instalador ~32 MiB más grande.
+- **Fase 1 (implementado)**: `scripts/fetch-dictado-models.mjs` (`pnpm
+  fetch:dictado`) descarga desde el commit fijado de tinyasr, verifica
+  `SHA-256` y descomprime a `src-tauri/resources/dictado/` (ignorado por
+  git). Resolución en runtime: `FICHIO_DICTADO_MODEL_DIR` → resource dir →
+  app data dir → `resources/dictado` (solo debug). El bundle en release
+  queda para Fase 3.
 - Alternativa evaluada y no recomendada para v1: descarga on-demand desde la
   app con verificación SHA-256 (instalador liviano, pero requiere HTTP,
   primer uso con red y rompe la promesa offline puro).
@@ -212,9 +244,28 @@ bloquea empezar a codear):
 5. Verificación de que no sale audio por red y no queda audio/transcripción
    en disco.
 
+**Resultado de la validación nativa (2026-12-30, parcial)**:
+
+- Modelo real `en-es-it-pt.tzf` (TZF3) + `silero_vad.onnx`: carga **~200–300
+  ms** en release y `langs()` reporta `["en","es","it","pt"]`.
+- Audio TTS en español (espeak, 12.6 s de SOAP sintético, PCM 16 kHz):
+  transcribe en streaming y acierta estructura/números (“tensión arterial es
+  130 sobre 80”, “400 miligramos cada 8 horas”); falla palabras médicas
+  aisladas (“cefalea”, “ibuprofeno”) con voz robótica — **falta audio clínico
+  real** antes de release (criterio 1–2).
+- Rendimiento en i7-9700 (release, `low_cpu=true`, 2 hilos): **~5–7× tiempo
+  real**; con `low_cpu=false` ~3×. En debug, `[profile.dev.package.tinyasr]
+  opt-level = 3` en `Cargo.toml` evita que `pnpm dev` quede ~9× más lento.
+- Tests: 13 nuevos (gate módulo/rol, whitelist SOAP, modelo ausente, estado
+  stop/cancel, resampler, render de palabras) sin micrófono ni modelo; clippy
+  `-D warnings` limpio; Free sigue en 235.
+- Pendiente de Fase 1 para cerrar: micrófono real + permisos en Linux y
+  Windows (requiere `libasound2-dev` en Linux) y muestra clínica real.
+
 Mitigación post-v1 si hace falta: `set_context_phrases` con un glosario
 clínico (términos de `entity_schema`/especialidad del profesional, a
-definir con cuidado para no persistir datos de paciente).
+definir con cuidado para no persistir datos de paciente); requiere actualizar
+tinyasr (0.1.0 no lo expone).
 
 ## 8. Tests y CI
 
@@ -224,8 +275,9 @@ definir con cuidado para no persistir datos de paciente).
   requerir micrófono real; opcional un fixture PCM corto sintético para
   probar la ruta de inferencia.
 - **Frontend**: tests de `EntryForm` con `invoke`/eventos mockeados: botón
-  solo en SOAP, inserción en el campo correcto (cursor/selección),
-  cancelar/error no rompe el formulario, no hay submit automático.
+  solo en SOAP y con módulo activo, inserción en cursor/selección,
+  cancelación (botón/cambio de paciente/desmontaje), error traducido y
+  rechazo de `dictado_start`; utils de inserción en `utils/dictado.test.ts`.
 - **Modelo en CI**: no en el repo ni en el job estándar. Job opcional de
   smoke test que descarga el modelo fijado + `SHA-256` y lo cachea, para no
   inflar el CI ni depender de red en cada PR.
@@ -237,32 +289,38 @@ definir con cuidado para no persistir datos de paciente).
 
 **Fases**
 
-- **Fase 1 — Backend del módulo**: feature `module-dictado`, estado del
-  motor/modelo, captura `cpal`, sesión streaming, commands/eventos, errores
-  `ERR_DICTADO_*` + `formatError()`, tests. `migrate` no-op. Incluye la
-  validación temprana con micrófono real y español clínico (§7) antes de
-  cerrar la fase.
-- **Fase 2 — UI SOAP**: botón por textarea en `EntryForm`, estados,
-  inserción, auto-lock/cancelación, tests de componente.
-- **Fase 3 — Empaquetado**: fijar versión/SHA-256, descarga en release y
-  `bundle.resources` (med/vet), avisos de licencia/atribución, checklist de
-  release (perms de micrófono, smoke manual), nota de release.
-- **Fase 4 (post-v1)**: sesgo contextual clínico, evaluación de
-  `Transcription` vs streaming, eventual habilitación comercial del módulo
-  (`docs/licensing.md`).
+- **Fase 1 — Backend del módulo (✅ 2026-12-30)**: feature `module-dictado`
+  (default on), `DictadoModule` registrado en `compiled_modules()` y
+  `ensure_available` en `PluginHost`, `capture.rs` (`cpal` + mono `f32`),
+  `engine.rs` (caché de modelo, resampler, hilo `fichio-dictado`, eventos),
+  commands `dictado_start/stop/cancel` + stubs sin feature, errores
+  `ERR_DICTADO_*` + `formatError()`, script `pnpm fetch:dictado`, tests y
+  validación nativa del modelo (§7). `migrate` no-op (sin tablas).
+- **Fase 2 — UI SOAP (✅ 2026-12-30)**: botón por textarea en `EntryForm`
+  solo en S/O/A/P con módulo activo, parcial en vivo, inserción en
+  cursor/selección, errores traducidos, cancelación en cambio de
+  paciente/categoría/desmontaje y en `useVaultLock` (auto-lock/logout/
+  restore), tests de componente y utils (11 tests frontend).
+- **Fase 3 — Empaquetado (pendiente)**: `bundle.resources` (med/vet) con
+  descarga/verificación en el release, avisos de licencia/atribución,
+  checklist de release (perms de micrófono, smoke manual), nota de release.
+- **Fase 4 (post-v1)**: sesgo contextual clínico (actualizar tinyasr),
+  evaluación de `Transcription` vs streaming, eventual habilitación
+  comercial del módulo (`docs/licensing.md`).
 
-**Decisiones abiertas** (a cerrar durante Fase 1)
+**Decisiones cerradas en Fase 1**
 
-| Decisión | Opciones | Propuesta |
-|---|---|---|
-| Captura de audio | `cpal` en Rust vs `getUserMedia` en webview | `cpal` en Rust |
-| Modo de grabación | Toggle vs push-to-talk | Toggle (evaluar en Fase 1) |
-| Pasada | Streaming `Session` vs `Transcription` (push-to-talk) | Streaming; comparar en Fase 1 |
-| Modelo | Bundle en release vs descarga on-demand | Bundle en release (offline) |
-| Feature default | On vs off / módulo opcional | Módulo opcional; default a definir con costo de instalador |
-| Perfiles | Solo Med vs Med + Vet | Med en v1; Vet a decidir |
-| Formato | `tinypar` sí/no | Sin `tinypar` si los campos SOAP no lo necesitan |
-| Borde del contrato | Commands propios del módulo vs `module_execute` JSON | Commands propios con feature flag (extensión documentada) |
+| Decisión | Elección |
+|---|---|
+| Captura de audio | `cpal` en Rust (`capture.rs`) |
+| Modo de grabación | Toggle (implementado en `EntryForm`) |
+| Pasada | Streaming `Session`, `low_cpu: true`, 2 hilos |
+| Versión del motor | `tinyasr = "0.1.0"` crates.io (evita clonar ~2 GB del git del repo) |
+| Modelo | No commiteado; `pnpm fetch:dictado` con SHA-256; bundle en release en Fase 3 |
+| Feature default | On en default; Free (`--no-default-features`) sin módulos |
+| Perfiles | Compilado en med y vet (misma feature); decidir si se oculta por perfil en Fase 3 |
+| Formato | Sin `tinypar` |
+| Borde del contrato | Commands/eventos propios con feature flag (extensión documentada) |
 
 ## 10. Riesgos
 

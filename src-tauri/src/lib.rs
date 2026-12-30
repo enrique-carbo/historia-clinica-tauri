@@ -48,6 +48,29 @@ pub fn run() {
             let schema = db::config_schema::from_embedded()?;
 
             app.manage(schema);
+
+            #[cfg(feature = "module-dictado")]
+            {
+                let mut model_dirs: Vec<std::path::PathBuf> = Vec::new();
+                if let Ok(dir) = std::env::var("FICHIO_DICTADO_MODEL_DIR") {
+                    if !dir.trim().is_empty() {
+                        model_dirs.push(std::path::PathBuf::from(dir));
+                    }
+                }
+                if let Ok(resource_dir) = app.path().resource_dir() {
+                    model_dirs.push(resource_dir.join("dictado"));
+                }
+                model_dirs.push(app_data_dir.join("dictado"));
+                if cfg!(debug_assertions) {
+                    model_dirs.push(
+                        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                            .join("resources")
+                            .join("dictado"),
+                    );
+                }
+                app.manage(modules::dictado::DictadoState::new(model_dirs));
+            }
+
             app.manage(core::host::PluginHost::new(
                 app_data_dir,
                 modules::compiled_modules(),
@@ -83,6 +106,9 @@ pub fn run() {
             commands::update_my_profile,
             commands::setup_seed_master_wrap,
             commands::create_entry,
+            commands::dictado_start,
+            commands::dictado_stop,
+            commands::dictado_cancel,
             commands::get_entry,
             commands::get_entries_by_subject,
             commands::get_entries_by_category,

@@ -2,6 +2,7 @@
 mod admin_commands;
 mod auth_commands;
 mod backup_commands;
+mod dictado_commands;
 mod entity_commands;
 mod entry_commands;
 mod export_commands;
@@ -13,6 +14,7 @@ mod seed_commands;
 pub use admin_commands::*;
 pub use auth_commands::*;
 pub use backup_commands::*;
+pub use dictado_commands::*;
 pub use entity_commands::*;
 pub use entry_commands::*;
 pub use export_commands::*;

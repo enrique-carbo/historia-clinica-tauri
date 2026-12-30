@@ -65,7 +65,8 @@ jobs:
             libgtk-3-dev \
             librsvg2-dev \
             libayatana-appindicator3-dev \
-            libssl-dev
+            libssl-dev \
+            libasound2-dev
 
       - name: Tests (perfil med)
         run: cargo test

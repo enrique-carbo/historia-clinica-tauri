@@ -12,9 +12,12 @@ import { useBackupStore } from "../stores/useBackupStore";
 import { useSeedStore } from "../stores/useSeedStore";
 import { useAutoLockStore } from "../stores/useAutoLockStore";
 import { useNavigationStore } from "../stores/useNavigationStore";
+import { cancelDictadoQuiet } from "../utils/dictado";
 
 /** Limpia todo el estado de sesión del frontend (no toca el backend). */
 export function clearFrontendSession(): void {
+  // Nunca dejar un dictado activo tras bloquear/cerrar sesión o restaurar.
+  cancelDictadoQuiet();
   useAuthStore.getState().lockVault();
 
   useEntityStore.setState({
@@ -41,6 +44,9 @@ export function clearFrontendSession(): void {
 
 /** Cierre manual: si el backend falla, no limpia el frontend (se informa). */
 export async function lockVaultNow(): Promise<void> {
+  // Cortar captura antes de pedir el bloqueo; no esperamos respuesta para
+  // no demorar el cierre de la bóveda.
+  cancelDictadoQuiet();
   await invoke("lock_vault");
   clearFrontendSession();
 }

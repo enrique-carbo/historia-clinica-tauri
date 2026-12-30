@@ -86,6 +86,20 @@ pub const ERR_MODULE_UNSUPPORTED: &str = "ERR_MODULE_UNSUPPORTED";
 pub const ERR_MODULE_INVALID_REQUEST: &str = "ERR_MODULE_INVALID_REQUEST";
 pub const ERR_MODULE_SCHEMA_TOO_NEW: &str = "ERR_MODULE_SCHEMA_TOO_NEW";
 
+// --- Dictado por voz (módulo `dictado`) ---
+#[cfg(feature = "module-dictado")]
+pub const ERR_DICTADO_FIELD_INVALID: &str = "ERR_DICTADO_FIELD_INVALID";
+#[cfg(feature = "module-dictado")]
+pub const ERR_DICTADO_MODEL_MISSING: &str = "ERR_DICTADO_MODEL_MISSING";
+/// El modelo/VAD existe pero no se pudo cargar (detalle técnico en `params.detail`).
+#[cfg(feature = "module-dictado")]
+pub const ERR_DICTADO_MODEL_LOAD: &str = "ERR_DICTADO_MODEL_LOAD";
+/// Fallo al abrir/leer el micrófono (detalle técnico en `params.detail`).
+#[cfg(feature = "module-dictado")]
+pub const ERR_DICTADO_MICROPHONE: &str = "ERR_DICTADO_MICROPHONE";
+#[cfg(feature = "module-dictado")]
+pub const ERR_DICTADO_ALREADY_ACTIVE: &str = "ERR_DICTADO_ALREADY_ACTIVE";
+
 // --- Export y respaldos ---
 pub const ERR_EXPORT_EMPTY: &str = "ERR_EXPORT_EMPTY";
 pub const ERR_BACKUP_SIGNATURE_INVALID: &str = "ERR_BACKUP_SIGNATURE_INVALID";

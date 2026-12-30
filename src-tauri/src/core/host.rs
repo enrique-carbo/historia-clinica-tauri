@@ -205,6 +205,34 @@ impl PluginHost {
         module.handle(req, db, ctx).await.map_err(CommandError::from)
     }
 
+    /// Igual que `is_module_available` pero devuelve el error estable del
+    /// gate (`ERR_MODULE_NOT_INSTALLED` / `NOT_ACTIVE` / `ROLE_DENIED` /
+    /// `ACCESS_DENIED`). Lo usan los commands propios de módulos que no
+    /// pasan por `module_execute` (ej. dictado por streaming).
+    pub fn ensure_available(
+        &self,
+        core_conn: &Connection,
+        module_id: &str,
+        actor: &Actor,
+    ) -> Result<(), CommandError> {
+        let descriptor = self
+            .descriptor(module_id)
+            .ok_or_else(|| CommandError::new(ERR_MODULE_NOT_INSTALLED))?;
+
+        if module_state(core_conn, module_id)?.as_deref() != Some("active") {
+            return Err(CommandError::new(ERR_MODULE_NOT_ACTIVE));
+        }
+        if !descriptor.allowed_roles.contains(&actor.role) {
+            return Err(CommandError::new(ERR_MODULE_ROLE_DENIED));
+        }
+        if descriptor.scope == ModuleScope::InstallationAndProfessional
+            && !has_module_access(core_conn, module_id, &actor.user_id)?
+        {
+            return Err(CommandError::new(ERR_MODULE_ACCESS_DENIED));
+        }
+        Ok(())
+    }
+
     /// `true` si el módulo está instalado, activo y el actor puede usarlo.
     pub fn is_module_available(
         &self,

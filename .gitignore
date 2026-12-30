@@ -22,3 +22,7 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Modelos de dictado (tinyasr/Silero VAD): ~32 MiB, se descargan con
+# scripts/fetch-dictado-models.mjs y no se commitean.
+src-tauri/resources/dictado/

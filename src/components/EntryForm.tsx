@@ -1,12 +1,21 @@
-import { Plus } from "lucide-react";
-import { useEffect, useState } from "react";
+import { LoaderCircle, Mic, Plus, Square, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useEntryStore, EntryCategory, EntryStatus } from "../stores/useEntryStore";
 import { usePatientStore } from "../stores/usePatientStore";
 import { useNavigationStore } from "../stores/useNavigationStore";
 import { Button } from "./ui/Button";
 import { Alert } from "./ui/Alert";
+import { CloseButton } from "./ui/CloseButton";
 import { CATEGORY_ICONS } from "../utils/entryIcons";
+import { useModuleAvailable } from "../hooks/useModuleAvailable";
+import { useDictado } from "../hooks/useDictado";
+import {
+  DICTADO_MODULE_ID,
+  insertDictadoText,
+  isDictadoField,
+  type SoapDictadoField,
+} from "../utils/dictado";
 
 interface EntryFormProps {
   onSuccess?: () => void;
@@ -85,6 +94,45 @@ export function EntryForm({ onSuccess, lockedCategory }: EntryFormProps) {
   const selectedPatient = usePatientStore((s) => s.selected);
   const setActiveMedicoTab = useNavigationStore((s) => s.setActiveMedicoTab);
   const [profileBlocked, setProfileBlocked] = useState<boolean | null>(null);
+  const textareaRefs = useRef<Record<string, HTMLTextAreaElement | null>>({});
+
+  // Dictado solo en SOAP y solo si el módulo está activo para el profesional.
+  // Los hooks van siempre arriba de los returns condicionales.
+  const dictadoAvailable = useModuleAvailable(DICTADO_MODULE_ID) === true;
+  const dictadoEnabled = dictadoAvailable && selectedCategory === "SOAP_NOTE";
+  const {
+    active: dictado,
+    error: dictadoError,
+    clearError: clearDictadoError,
+    start: startDictadoUi,
+    stop: stopDictadoUi,
+    cancel: cancelDictadoUi,
+  } = useDictado({
+    // Los listeners viven mientras el módulo está activo (no por categoría):
+    // evita perder eventos si se empieza a dictar apenas se entra a SOAP.
+    // El botón solo se renderiza en SOAP y el cambio de categoría cancela.
+    enabled: dictadoAvailable,
+    onFinal: (field, text, selection) => {
+      if (!text.trim()) return;
+      setFormData((prev) => ({
+        ...prev,
+        [field]: insertDictadoText(
+          prev[field] ?? "",
+          text,
+          selection.start,
+          selection.end,
+        ),
+      }));
+    },
+  });
+
+  const patientId = selectedPatient?.patient.id ?? null;
+  useEffect(() => {
+    // Cambiar de paciente o de categoría corta cualquier dictado en curso y
+    // limpia errores del módulo (en el montaje no hay sesión: es no-op).
+    void cancelDictadoUi();
+    clearDictadoError();
+  }, [patientId, selectedCategory, cancelDictadoUi, clearDictadoError]);
 
   useEffect(() => {
     let cancelled = false;
@@ -110,6 +158,7 @@ export function EntryForm({ onSuccess, lockedCategory }: EntryFormProps) {
   const template = selectedCategory ? TEMPLATES[selectedCategory] : null;
 
   const handleCategoryChange = (category: EntryCategory) => {
+    void cancelDictadoUi();
     setSelectedCategory(category);
     setFormData({});
     setTitle("");
@@ -118,6 +167,21 @@ export function EntryForm({ onSuccess, lockedCategory }: EntryFormProps) {
 
   const handleFieldChange = (fieldName: string, value: string) => {
     setFormData((prev) => ({ ...prev, [fieldName]: value }));
+  };
+
+  const handleToggleDictado = async (field: SoapDictadoField) => {
+    if (dictado) {
+      if (dictado.field === field && dictado.status === "recording") {
+        await stopDictadoUi();
+      }
+      return;
+    }
+    clearDictadoError();
+    const textarea = textareaRefs.current[field];
+    const value = formData[field] ?? "";
+    const start = textarea?.selectionStart ?? value.length;
+    const end = textarea?.selectionEnd ?? start;
+    await startDictadoUi(field, { start, end });
   };
 
   const handleSubmit = async (e: React.SubmitEvent) => {
@@ -203,6 +267,18 @@ export function EntryForm({ onSuccess, lockedCategory }: EntryFormProps) {
           : "Nueva Entry"}
       </h3>
 
+      {dictadoError && (
+        <Alert variant="error" className="mb-4">
+          <div className="flex items-start justify-between gap-3">
+            <span>{dictadoError}</span>
+            <CloseButton
+              onClick={clearDictadoError}
+              aria-label="Cerrar error de dictado"
+            />
+          </div>
+        </Alert>
+      )}
+
       {/* Selector de categoría (se oculta cuando el contexto ya la fija) */}
       {!lockedCategory && (
         <div className="mb-6">
@@ -281,22 +357,118 @@ export function EntryForm({ onSuccess, lockedCategory }: EntryFormProps) {
           </div>
 
           {/* Campos dinámicos */}
-          {template.fields.map((field) => (
+          {template.fields.map((field) => {
+            const dictable =
+              dictadoEnabled &&
+              field.type === "textarea" &&
+              isDictadoField(field.name);
+            const isActiveField = dictado?.field === field.name;
+            const status = dictado?.status;
+            const dictadoBusy =
+              dictado !== null &&
+              (!isActiveField || status !== "recording");
+            const dictadoLabel =
+              isActiveField && status === "recording"
+                ? `Detener dictado en ${field.label}`
+                : `Dictar en ${field.label}`;
+            return (
             <div key={field.name}>
-              <label
-                htmlFor={`entry-${field.name}`}
-                className="block text-sm font-medium text-text-secondary mb-1"
-              >
-                {field.label} {field.required && "*"}
-              </label>
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <label
+                  htmlFor={`entry-${field.name}`}
+                  className="block text-sm font-medium text-text-secondary"
+                >
+                  {field.label} {field.required && "*"}
+                </label>
+                {dictable && (
+                  <div className="flex items-center gap-1">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant={isActiveField ? "secondary" : "ghost"}
+                      className={
+                        isActiveField && status === "recording"
+                          ? "text-danger-text"
+                          : ""
+                      }
+                      disabled={dictadoBusy}
+                      aria-label={dictadoLabel}
+                      title={dictadoLabel}
+                      onClick={() => void handleToggleDictado(field.name as SoapDictadoField)}
+                    >
+                      {isActiveField && status !== "recording" ? (
+                        <LoaderCircle
+                          size={16}
+                          className="animate-spin"
+                          aria-hidden="true"
+                        />
+                      ) : isActiveField ? (
+                        <Square size={14} fill="currentColor" aria-hidden="true" />
+                      ) : (
+                        <Mic size={16} aria-hidden="true" />
+                      )}
+                    </Button>
+                    {isActiveField && (
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        aria-label={`Cancelar dictado en ${field.label}`}
+                        title="Cancelar dictado"
+                        onClick={() => void cancelDictadoUi()}
+                      >
+                        <X size={16} aria-hidden="true" />
+                      </Button>
+                    )}
+                  </div>
+                )}
+              </div>
               {field.type === "textarea" ? (
-                <textarea
-                  id={`entry-${field.name}`}
-                  value={formData[field.name] || ""}
-                  onChange={(e) => handleFieldChange(field.name, e.target.value)}
-                  placeholder={field.placeholder}
-                  className="w-full px-3 py-2 min-h-20 bg-field border border-border-strong rounded-lg text-text-primary text-sm antialiased field-sizing-content max-h-96 placeholder:text-text-placeholder focus:outline-none focus:border-focus resize-none"
-                />
+                <>
+                  <textarea
+                    ref={(el) => {
+                      textareaRefs.current[field.name] = el;
+                    }}
+                    id={`entry-${field.name}`}
+                    value={formData[field.name] || ""}
+                    onChange={(e) => handleFieldChange(field.name, e.target.value)}
+                    placeholder={field.placeholder}
+                    className="w-full px-3 py-2 min-h-20 bg-field border border-border-strong rounded-lg text-text-primary text-sm antialiased field-sizing-content max-h-96 placeholder:text-text-placeholder focus:outline-none focus:border-focus resize-none"
+                  />
+                  {isActiveField && dictado && (
+                    <div
+                      role="status"
+                      aria-live="polite"
+                      className="mt-2 rounded-lg border border-border bg-field px-3 py-2 text-xs text-text-secondary"
+                    >
+                      <div className="flex items-center gap-2 text-text-muted">
+                        <span
+                          className={`inline-block h-2 w-2 rounded-full ${
+                            dictado.status === "recording"
+                              ? "bg-danger-text animate-pulse"
+                              : "bg-text-placeholder"
+                          }`}
+                          aria-hidden="true"
+                        />
+                        {dictado.status === "starting"
+                          ? "Preparando dictado…"
+                          : dictado.status === "stopping"
+                            ? "Deteniendo…"
+                            : dictado.partial
+                              ? "Transcribiendo…"
+                              : "Escuchando…"}
+                      </div>
+                      {dictado.partial && (
+                        <p className="mt-1 text-text-secondary wrap-break-words whitespace-pre-wrap">
+                          {dictado.partial}
+                        </p>
+                      )}
+                      <p className="mt-1 text-[11px] text-text-muted">
+                        Dictado en español · revisá antes de firmar
+                      </p>
+                    </div>
+                  )}
+                </>
               ) : field.type === "select" ? (
                 <select
                   id={`entry-${field.name}`}
@@ -322,13 +494,18 @@ export function EntryForm({ onSuccess, lockedCategory }: EntryFormProps) {
                 />
               )}
             </div>
-          ))}
+            );
+          })}
 
           {/* Error */}
           {error && <Alert variant="error">{error}</Alert>}
 
           {/* Submit */}
-          <Button type="submit" disabled={isLoading} className="w-full">
+          <Button
+            type="submit"
+            disabled={isLoading || dictado !== null}
+            className="w-full"
+          >
             {isLoading ? "Creando..." : "Crear Entry"}
           </Button>
         </form>

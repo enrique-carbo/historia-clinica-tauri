@@ -150,8 +150,8 @@ El único command registrado es `export_history` (en `lib.rs`), la lógica vive 
 
 ## 🧪 Tests Automatizados
 
-- **Core (Rust)**: 256 tests — `cargo test` desde `src-tauri/` (crypto, vault, seed, data_key, backup, migraciones y todos los commands end-to-end con DB real y `tauri::test`).
-- **Frontend**: 164 tests — `pnpm test` (Node >= 22.12; vitest + Testing Library, co-located en `src/**/*.test.{ts,tsx}`, `@tauri-apps/api/core` mockeado con `vi.mock`).
+- **Core (Rust)**: 269 tests — `cargo test` desde `src-tauri/` (crypto, vault, seed, data_key, backup, migraciones y todos los commands end-to-end con DB real y `tauri::test`).
+- **Frontend**: 176 tests — `pnpm test` (Node >= 22.12; vitest + Testing Library, co-located en `src/**/*.test.{ts,tsx}`, `@tauri-apps/api/core` mockeado con `vi.mock`).
 
 Baselines exactos y checklist de verificación: **`AGENTS.md` §Verificación**. Los tests usan **fixtures propios** — no se acoplan al contenido de `entity_schema.json` (rompió la CI una vez); solo invariantes estructurales.
 
@@ -201,14 +201,28 @@ Detalle histórico y checklists por fase: **[docs/roadmap.md](./docs/roadmap.md)
 
 ## 🚀 Comandos Útiles de Desarrollo
 
+**Prerrequisitos Linux**: además de las dependencias de Tauri
+(`libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, etc.), el módulo de dictado
+(`cpal`) requiere las cabeceras de ALSA:
+
+```bash
+sudo apt-get install -y pkg-config libasound2-dev
+```
+
+**Modelos de dictado** (~32 MiB, no commiteados): para desarrollo local,
+descargalos una vez con `pnpm fetch:dictado` (verifica SHA-256 y los deja
+en `src-tauri/resources/dictado/`). Sin modelo, el módulo compila pero el
+dictado devuelve `ERR_DICTADO_MODEL_MISSING`.
+
 ```bash
 pnpm tauri dev          # Levanta el entorno (Rust + React HMR)
 pnpm tauri build        # Compila en modo release para producción
+pnpm fetch:dictado      # Descarga/verifica el modelo de voz para desarrollo
 npx tsc --noEmit        # Verifica TypeScript sin generar archivos
-pnpm test               # Ejecuta los 164 tests unitarios del frontend (vitest)
+pnpm test               # Ejecuta los 176 tests unitarios del frontend (vitest)
 pnpm test:watch         # Vitest en modo watch
 cargo check             # Verifica compilación Rust
-cargo test --lib        # Ejecuta los 256 tests unitarios del Core
+cargo test --lib        # Ejecuta los 269 tests unitarios del Core
 cargo add <crate>       # Añade dependencias al backend (desde src-tauri)
 ```
 

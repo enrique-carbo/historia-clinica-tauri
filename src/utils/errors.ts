@@ -108,6 +108,18 @@ const MESSAGES: Record<string, string | ((params: Params) => string)> = {
   ERR_MODULE_SCHEMA_TOO_NEW:
     "Este módulo fue creado por una versión más nueva de la app.",
 
+  // --- Dictado por voz (módulo dictado) ---
+  ERR_DICTADO_FIELD_INVALID:
+    "Campo de dictado inválido. El dictado solo está disponible en los campos de una nota SOAP.",
+  ERR_DICTADO_MODEL_MISSING:
+    "El modelo de dictado no está instalado. Instalá el módulo o descargá el modelo de voz.",
+  ERR_DICTADO_MODEL_LOAD: (p) =>
+    `No se pudo cargar el modelo de dictado${p.detail ? `: ${p.detail}` : ""}.`,
+  ERR_DICTADO_MICROPHONE: (p) =>
+    `No se pudo usar el micrófono${p.detail ? `: ${p.detail}` : ""}. Revisá los permisos del sistema.`,
+  ERR_DICTADO_ALREADY_ACTIVE:
+    "Ya hay un dictado en curso. Detenelo antes de iniciar otro.",
+
   // --- Export y respaldos ---
   ERR_EXPORT_EMPTY: "El paciente no tiene entries para exportar.",
   ERR_BACKUP_SIGNATURE_INVALID: (p) =>

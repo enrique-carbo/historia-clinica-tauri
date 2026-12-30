@@ -9,19 +9,24 @@ El "porqué" del diseño vive en `README.md` y `docs/` — acá va lo operativo.
 
 ```bash
 cd src-tauri
-cargo test                    # baseline: 256 tests, 0 fallas
+cargo test                    # baseline: 269 tests, 0 fallas (1 ignored: regenerar fixture)
 cargo clippy --all-targets    # baseline: 0 warnings (CI corre con -D warnings)
 cd .. && npx tsc --noEmit     # baseline: sin errores
-pnpm test                     # baseline: 164 tests, 0 fallas (vitest; Node >= 22.12)
+pnpm test                     # baseline: 176 tests, 0 fallas (vitest; Node >= 22.12)
 pnpm version:check            # tauri.conf.json = package.json = Cargo.toml
 ```
 
 - Perfiles Med/Vet: verificar también `FICHIO_PROFILE=vet cargo test`
-  (mismo baseline 256) y `cargo test --no-default-features` (binario Free,
-  baseline 235: sin los tests del módulo `solicitudes`) — build.rs copia el
-  schema del perfil a OUT_DIR; `pnpm build` / `pnpm build:vet:frontend`
-  compilan cada lado del frontend. Todo esto corre en CI
-  (`.github/workflows/ci.yml`).
+  (mismo baseline 269) y `cargo test --no-default-features` (binario Free,
+  baseline 235: sin los tests de los módulos `solicitudes`/`dictado`) —
+  build.rs copia el schema del perfil a OUT_DIR; `pnpm build` /
+  `pnpm build:vet:frontend` compilan cada lado del frontend. Todo esto corre
+  en CI (`.github/workflows/ci.yml`).
+- **Linux + módulo dictado (`cpal`)**: compilar requiere `libasound2-dev`
+  (`pkg-config` + headers de ALSA); la CI ya lo instala. Los modelos de
+  tinyasr (~32 MiB) no se commitean: `pnpm fetch:dictado` los descarga y
+  verifica SHA-256 en `src-tauri/resources/dictado/` (fallback de debug;
+  override: `FICHIO_DICTADO_MODEL_DIR`).
 
 - Los 3 `too_many_arguments` de `unlock_vault`, `seed_recovery` y
   `create_entry` (los `State<...>` los inyecta Tauri) llevan
@@ -275,12 +280,13 @@ pnpm version:check            # tauri.conf.json = package.json = Cargo.toml
   atajo opcional al dar de alta una solicitud; solicitudes imprimibles
   autocontenidas; filiación/profesional vía `ModuleContext`; resultado en la
   SOAP del Core; sin reimpresión: si hace falta se crea otra solicitud).
-- `docs/MODULES/module-dictado-v1.md` — idea (no implementada) del módulo
-  de dictado por voz en notas SOAP: tinyasr on-device en español,
-  `module-dictado` build-time, captura e inferencia en Rust, solo borrador
-  editable en S/O/A/P (nunca auto-firma), modelo ~31 MiB bundleado sin
-  commitearlo, validación clínica/micrófono integrada en Fase 1 (sin spike
-  separado; demo web ya probada).
+- `docs/MODULES/module-dictado-v1.md` — diseño del módulo de dictado por
+  voz en notas SOAP (tinyasr on-device en español): **Fases 1 (backend) y
+  2 (UI en `EntryForm` + cancelación en auto-lock/logout) implementadas**
+  (`modules/dictado/`, `hooks/useDictado.ts`, `utils/dictado.ts`,
+  commands/eventos `dictado_*`, feature `module-dictado` default on,
+  `cpal` + modelo ~31 MiB fuera de git); Fase 3 empaquetado en release
+  pendiente. Solo borrador editable en S/O/A/P, nunca auto-firma.
 - `docs/cumplimientos.md` — marco legal (Ley 26.529, Argentina): qué
   garantiza el sistema, qué queda a cargo del profesional; no es
   asesoramiento legal, revisión anual.
