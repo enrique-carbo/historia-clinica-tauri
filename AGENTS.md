@@ -275,6 +275,11 @@ pnpm version:check            # tauri.conf.json = package.json = Cargo.toml
   atajo opcional al dar de alta una solicitud; solicitudes imprimibles
   autocontenidas; filiación/profesional vía `ModuleContext`; resultado en la
   SOAP del Core; sin reimpresión: si hace falta se crea otra solicitud).
+- `docs/MODULES/module-dictado-v1.md` — idea (no implementada) del módulo
+  de dictado por voz en notas SOAP: tinyasr on-device en español,
+  `module-dictado` build-time, captura e inferencia en Rust, solo borrador
+  editable en S/O/A/P (nunca auto-firma), modelo ~31 MiB bundleado sin
+  commitearlo, spike de precisión clínica previo obligatorio.
 - `docs/cumplimientos.md` — marco legal (Ley 26.529, Argentina): qué
   garantiza el sistema, qué queda a cargo del profesional; no es
   asesoramiento legal, revisión anual.
