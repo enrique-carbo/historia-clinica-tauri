@@ -125,23 +125,46 @@ export function AdminBackupPanel() {
     }
   };
 
-  const handlePickRestore = async () => {
+  const applyValidation = (src: string, checked: BackupValidation) => {
+    setPending({
+      path: src,
+      restorePath: checked.staging_path ?? src,
+      manifest: checked.manifest,
+      signatureStatus: checked.signature_status,
+      signatureWarning: checked.signature_warning,
+    });
+  };
+
+  // Archivo .zip (mobile SAF o desktop): se valida extrayendo a staging.
+  const handlePickRestoreArchive = async () => {
     setError(null);
     setNotice(null);
     try {
       const validation = await withAutoLockSuspended(async () => {
-        if (mobile) {
-          const file = await open({
-            multiple: false,
-            title: "Elegir respaldo (.zip)",
-            filters: [{ name: "Respaldo Fichio", extensions: ["zip"] }],
-          });
-          if (typeof file !== "string") return null;
-          const checked = await invoke<BackupValidation>("validate_backup_archive", {
-            srcPath: file,
-          });
-          return { src: file, checked };
-        }
+        const file = await open({
+          multiple: false,
+          title: "Elegir respaldo (.zip)",
+          filters: [{ name: "Respaldo Fichio", extensions: ["zip"] }],
+        });
+        if (typeof file !== "string") return null;
+        const checked = await invoke<BackupValidation>("validate_backup_archive", {
+          srcPath: file,
+        });
+        return { src: file, checked };
+      });
+      if (!validation) return;
+      applyValidation(validation.src, validation.checked);
+    } catch (e) {
+      setError(formatError(e));
+    }
+  };
+
+  // Carpeta legacy de desktop (`respaldo-fecha/`).
+  const handlePickRestoreFolder = async () => {
+    setError(null);
+    setNotice(null);
+    try {
+      const validation = await withAutoLockSuspended(async () => {
         const src = await open({
           directory: true,
           title: "Elegir la carpeta del respaldo (respaldo-…)",
@@ -153,13 +176,7 @@ export function AdminBackupPanel() {
         return { src, checked };
       });
       if (!validation) return;
-      setPending({
-        path: validation.src,
-        restorePath: validation.checked.staging_path ?? validation.src,
-        manifest: validation.checked.manifest,
-        signatureStatus: validation.checked.signature_status,
-        signatureWarning: validation.checked.signature_warning,
-      });
+      applyValidation(validation.src, validation.checked);
     } catch (e) {
       setError(formatError(e));
     }
@@ -326,10 +343,24 @@ export function AdminBackupPanel() {
         </Alert>
 
         {!pending ? (
-          <div className="flex justify-end">
-            <Button onClick={handlePickRestore}>
-              {mobile ? "Elegir archivo de respaldo (.zip)…" : "Elegir carpeta de respaldo…"}
-            </Button>
+          <div className="flex flex-wrap justify-end gap-2">
+            {mobile ? (
+              <Button onClick={() => void handlePickRestoreArchive()}>
+                Elegir archivo de respaldo (.zip)…
+              </Button>
+            ) : (
+              <>
+                <Button
+                  variant="secondary"
+                  onClick={() => void handlePickRestoreArchive()}
+                >
+                  Elegir archivo .zip…
+                </Button>
+                <Button onClick={() => void handlePickRestoreFolder()}>
+                  Elegir carpeta de respaldo…
+                </Button>
+              </>
+            )}
           </div>
         ) : (
           <div className="border border-border-strong rounded-lg p-4 bg-canvas flex flex-col gap-3">
