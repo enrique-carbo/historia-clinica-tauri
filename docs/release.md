@@ -47,6 +47,11 @@ el checklist.
      workflow los adjunta solo (`gh release upload --clobber`); si no
      existe, crear el release en la web y volver a correr el workflow (o
      subir los archivos desde los artifacts).
+   - **Android (Fase 2, `docs/mobile-tablet.md`)**: el job `android`
+     compila un APK **debug** arm64 de Fichio Care (package
+     `ar.com.fichio.care`, sin dictado/módulo y sin `pnpm fetch:dictado`)
+     y lo sube como artifact `android-debug`. No se adjunta al release ni
+     entra en `SHA256SUMS`: la firma release y Vet quedan para Fase 4.
    - ⚠️ **Piso de glibc = versión del runner Linux**: `ubuntu-24.04`
      (glibc 2.39), así que los assets Linux corren en **Debian 13 /
      Ubuntu 24.04 / LMDE 7 o superiores** (y derivados recientes: Fedora,

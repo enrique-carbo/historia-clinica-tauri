@@ -2,7 +2,9 @@ name: Release
 
 # Builds de release (Linux .deb + AppImage y Windows NSIS) por tag o manuales
 # con workflow_dispatch (validación sin tag). Linux y Windows se compilan en
-# Actions; los binarios se adjuntan al release si ya existe.
+# Actions; los binarios se adjuntan al release si ya existe. Además build de
+# APK Android debug (Care, arm64) como artifact para la Fase 2 tablet; el
+# APK firmado de release queda para Fase 4 de docs/mobile-tablet.md.
 on:
   push:
     tags: ["v*"]
@@ -193,6 +195,73 @@ jobs:
             echo "Crealo en la web y subí los .exe desde el artifact 'installers-windows',"
             echo "o volvé a correr este workflow con el release publicado."
           fi
+
+  android:
+    name: "Android debug APK (Care, arm64)"
+    # Fase 2 tablet (docs/mobile-tablet.md): no descarga modelos ni compila
+    # dictado (target android excluye module-dictado/tinyasr/cpal). Artefacto
+    # para probar en tablet/emulador; la firma release es Fase 4.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Instalar SDK platform y NDK
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-36" \
+            "build-tools;36.0.0" \
+            "ndk;29.0.13846066"
+
+      - name: Agregar target Rust Android
+        run: rustup target add aarch64-linux-android
+
+      - name: Instalar dependencias
+        run: pnpm install --frozen-lockfile
+
+      - name: "Build APK debug (med → arm64)"
+        run: pnpm exec tauri android build --debug --apk --target aarch64
+        env:
+          FICHIO_PROFILE: med
+
+      - name: Guardar APK debug (staging)
+        run: |
+          mkdir -p dist-android
+          APK=$(find src-tauri/gen/android/app/build/outputs/apk -type f -name '*.apk' | head -n 1)
+          test -n "$APK"
+          VERSION=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          cp "$APK" "dist-android/Fichio.Care_${VERSION}_arm64-debug.apk"
+          ls -lh dist-android
+
+      - name: Subir artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-debug
+          path: dist-android/*.apk
+          if-no-files-found: error
 
   checksums:
     name: "SHA256SUMS (Linux + Windows)"

@@ -49,7 +49,7 @@ pub fn run() {
 
             app.manage(schema);
 
-            #[cfg(feature = "module-dictado")]
+            #[cfg(all(feature = "module-dictado", not(target_os = "android")))]
             {
                 let mut model_dirs: Vec<std::path::PathBuf> = Vec::new();
                 if let Ok(dir) = std::env::var("FICHIO_DICTADO_MODEL_DIR") {

@@ -8,23 +8,39 @@
 #[cfg(feature = "module-solicitudes")]
 pub mod solicitudes;
 
-#[cfg(feature = "module-dictado")]
+// Android usa el dictado nativo del teclado: el módulo no se compila ni
+// arrastra tinyasr/cpal/modelo en ese target (`docs/mobile-tablet.md` §5).
+#[cfg(all(feature = "module-dictado", not(target_os = "android")))]
 pub mod dictado;
 
 use crate::core::module::Module;
 
 /// Registro de composición de los módulos compilados.
 pub fn compiled_modules() -> Vec<Box<dyn Module>> {
-    #[cfg(all(feature = "module-solicitudes", feature = "module-dictado"))]
+    #[cfg(all(
+        feature = "module-solicitudes",
+        feature = "module-dictado",
+        not(target_os = "android")
+    ))]
     let modules: Vec<Box<dyn Module>> = vec![
         Box::new(solicitudes::SolicitudesModule),
         Box::new(dictado::DictadoModule),
     ];
-    #[cfg(all(feature = "module-solicitudes", not(feature = "module-dictado")))]
+    #[cfg(all(
+        feature = "module-solicitudes",
+        not(all(feature = "module-dictado", not(target_os = "android")))
+    ))]
     let modules: Vec<Box<dyn Module>> = vec![Box::new(solicitudes::SolicitudesModule)];
-    #[cfg(all(not(feature = "module-solicitudes"), feature = "module-dictado"))]
+    #[cfg(all(
+        not(feature = "module-solicitudes"),
+        feature = "module-dictado",
+        not(target_os = "android")
+    ))]
     let modules: Vec<Box<dyn Module>> = vec![Box::new(dictado::DictadoModule)];
-    #[cfg(all(not(feature = "module-solicitudes"), not(feature = "module-dictado")))]
+    #[cfg(all(
+        not(feature = "module-solicitudes"),
+        not(all(feature = "module-dictado", not(target_os = "android")))
+    ))]
     let modules: Vec<Box<dyn Module>> = Vec::new();
     modules
 }

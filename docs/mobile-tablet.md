@@ -220,9 +220,27 @@ Pasos técnicos:
     `Dialog.test.tsx` (cierre por atrás), `AdminUsersPanel.test.tsx`
     (reset en Dialog). Pendiente: QA visual en tablet real y smoke de
     teclado/rotación.
-- **Fase 2 — Bootstrap Android + APK debug (pendiente)**: `tauri android
-  init`, build local/emulador con `--no-default-features --features
-  module-solicitudes`, job Android en CI, APK debug sin firmar.
+- **Fase 2 — Bootstrap Android + APK debug (implementado 2026-12-31,
+  pendiente validar build en Actions)**:
+  - Proyecto Android generado con `pnpm tauri android init` y versionado en
+    `src-tauri/gen/android/` (package `ar.com.fichio.care`, minSdk 24,
+    compileSdk/targetSdk 36; sin permiso de micrófono).
+  - Dictado excluido estructuralmente en Android: `tinyasr`/`cpal` pasaron
+    a `[target.'cfg(not(target_os = "android"))'.dependencies]` y el módulo
+    /commands/errores/estado se gatean con
+    `all(feature = "module-dictado", not(target_os = "android"))`
+    (`cargo tree --target aarch64-linux-android` no incluye
+    tinyasr/cpal/alsa). La UI no muestra micrófonos porque
+    `is_module_available("dictado")` da `false`.
+  - Job `android` en `release.yml` (`ubuntu-24.04` + JDK 17 + Android SDK
+    36 + NDK 29.0.13846066): `tauri android build --debug --apk --target
+    aarch64` para Care (med) y artifact `android-debug`
+    (`Fichio.Care_<ver>_arm64-debug.apk`). No corre `pnpm fetch:dictado`
+    ni adjunta al release todavía (firma/release = Fase 4).
+  - Pendiente: validar el job en Actions y probar el APK en tablet/emulador
+    (`adb install`), y definir estrategia de identificador/paquete para
+    Fichio Vet (hoy el gen/android está generado para Care; Vet necesita
+    flavors o proyecto separado).
 - **Fase 3 — Flujos móviles de datos (pendiente)**: export share/SAF,
   backup `create_backup` → exportar/share, restore desde SAF, impresión
   mobile por share, `revealItemInDir` target-aware.

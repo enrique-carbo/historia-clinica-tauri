@@ -8,7 +8,7 @@
 
 use crate::error::CommandError;
 
-#[cfg(feature = "module-dictado")]
+#[cfg(all(feature = "module-dictado", not(target_os = "android")))]
 mod enabled {
     use super::*;
     use crate::core::dto::{Actor, ActorRole};
@@ -64,10 +64,10 @@ mod enabled {
     }
 }
 
-#[cfg(feature = "module-dictado")]
+#[cfg(all(feature = "module-dictado", not(target_os = "android")))]
 pub use enabled::*;
 
-#[cfg(not(feature = "module-dictado"))]
+#[cfg(not(all(feature = "module-dictado", not(target_os = "android"))))]
 mod disabled {
     use super::*;
     use crate::error::ERR_MODULE_NOT_INSTALLED;
@@ -89,8 +89,8 @@ mod disabled {
     }
 }
 
-#[cfg(not(feature = "module-dictado"))]
+#[cfg(not(all(feature = "module-dictado", not(target_os = "android"))))]
 pub use disabled::*;
 
-#[cfg(all(test, feature = "module-dictado"))]
+#[cfg(all(test, feature = "module-dictado", not(target_os = "android")))]
 mod tests;

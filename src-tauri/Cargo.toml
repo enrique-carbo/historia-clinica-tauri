@@ -48,8 +48,12 @@ zeroize = { version = "1", features = ["serde"] }
 hmac = "0.13.0"
 # Trait `Module`/`ModuleContext` async (module-contract.md §3–4).
 async-trait = "0.1"
+
 # Módulo dictado (`docs/MODULES/module-dictado-v1.md`): ASR on-device y
-# captura de micrófono. Solo compilados con la feature `module-dictado`.
+# captura de micrófono. Solo desktop: Android usa el dictado nativo del
+# teclado, así que ni tinyasr/cpal ni el modelo se compilan para ese target
+# (ver `docs/mobile-tablet.md` §5).
+[target.'cfg(not(target_os = "android"))'.dependencies]
 tinyasr = { version = "0.1.0", optional = true }
 cpal = { version = "0.18", optional = true }
 
