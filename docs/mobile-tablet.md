@@ -168,6 +168,29 @@ Pasos técnicos:
 - Dejar esta decisión explícita antes de publicar una release estable de
   APK.
 
+### ¿Se podrá sincronizar en el futuro un APK standalone?
+
+**Sí, técnicamente**, pero no como fusión de instalaciones:
+
+- El APK comparte el mismo core Rust, esquema SQLite, DataKey, entries
+  firmadas y usuarios que desktop; cuando exista el sync engine de Fase 4
+  el tablet puede ser un target más (emparejamiento + pull/push). En Android
+  habría que agregar permisos de red, token de dispositivo y un worker al
+  abrir la app (Android restringe background).
+- **La sync es entre dispositivos de la misma instalación** (D1/D2 de
+  `docs/posicionamiento.md`): una instalación standalone del tablet (con su
+  propia DataKey/seed/admin) **no se fusiona** con la instalación de la PC.
+- Para compartir la HC con la PC, el tablet se **suma como dispositivo
+  nuevo de la instalación de la PC** (código de emparejamiento → pull
+  inicial → queda con usuarios/entries/wraps de esa instalación). Los datos
+  standalone previos del tablet no se mergean automáticamente: hay que
+  exportarlos/respaldarlos antes de unirse (o implementar un import
+  explícito).
+- Implicancia práctica: el APK standalone es compatible con el sync futuro
+  siempre que se documente que “unirse a la instalación de la PC” reemplaza
+  la base standalone del tablet tras exportar/respaldar lo que se quiera
+  conservar.
+
 ## 8. Fases de implementación
 
 - **Fase 0 — Documento y decisiones (✅ 2026-12-31)**: este archivo;
