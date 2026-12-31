@@ -288,6 +288,11 @@ pnpm version:check            # tauri.conf.json = package.json = Cargo.toml
   `module-dictado` default on, `cpal` + modelo ~31 MiB fuera de git salvo
   `.gitkeep`, `bundle.resources`, `release.yml` Linux+Windows). Solo
   borrador editable en S/O/A/P, nunca auto-firma.
+- `docs/mobile-tablet.md` — plan APK tablets Android (idea, no implementado):
+  pulido UI tablet, bootstrap Tauri Android + `release.yml`, flujos
+  export/backup/restore móviles (SAF/share), decisión de **excluir el
+  módulo de dictado en Android** (se usa el teclado nativo) y advertencia
+  de instalación standalone hasta sync (Fase 4).
 - `docs/cumplimientos.md` — marco legal (Ley 26.529, Argentina): qué
   garantiza el sistema, qué queda a cargo del profesional; no es
   asesoramiento legal, revisión anual.

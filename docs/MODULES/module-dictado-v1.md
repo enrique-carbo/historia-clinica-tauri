@@ -44,6 +44,7 @@ la app (el audio nunca sale del equipo y no se persiste).
 | Modelo y VAD locales (bundle en release, Fase 3; dev con `pnpm fetch:dictado`) | Descarga on-demand en runtime (rompe el offline puro) |
 | Sin DB propia ni persistencia de audio/transcripciones | Historial de dictados, logs de audio, analítica de uso |
 | Gate por módulo + `require_staff()` (solo profesional) | Dictado para rol `paciente` o `asistente` |
+| Desktop Med/Vet (Linux/Windows) | **Android/tablets**: el APK se compila sin `module-dictado`; se usa el dictado nativo del teclado (ver `docs/mobile-tablet.md`) |
 
 **Principio rector**: el dictado es una ayuda de entrada de datos, no una
 fuente de verdad clínica. La entry la crea y firma el profesional en el

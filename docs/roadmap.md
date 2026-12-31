@@ -180,6 +180,13 @@ Decisión (2026-10-17): el producto debe poder correr en mobile **después
 de la sync** — un celular sin sync es una copla huérfana de la historia
 clínica, y el 90% del valor de mobile es justamente multi-dispositivo.
 
+**Plan APK para tablets Android (2026-12-31)**: ver
+[`docs/mobile-tablet.md`](./mobile-tablet.md). Decisión: el módulo de
+dictado **no va en Android** (se usa el teclado nativo); el APK se compila
+sin `module-dictado`, sin modelo ni permiso de micrófono. Pendiente
+resolver pulido UI tablet + flujos SAF/export/backup y decidir si la
+primera release APK es standalone o espera sync.
+
 - **Un core, N targets**: el mismo Rust compila a desktop y a
   Android/iOS (Tauri 2); mobile = proyectos `mobile/` + adaptación fina
   de UI. **Nunca fork** — la regla de perfiles Med/Vet se extiende:

@@ -1,0 +1,226 @@
+# 📱 APK para tablets Android — plan y decisiones
+
+### v1 — 2026-12-31 | Idea / plan preliminar — **no implementado**
+
+> **Estado**: documentado, sin código de Android todavía. Objetivo: pulir la
+> UI para tablets y preparar una release con **APK Android** (tablets) sin
+> romper el core desktop (Med/Vet).
+>
+> **Decisiones ya tomadas**:
+> - **El módulo de dictado NO va en Android**: Android/tablets ya tienen
+>   dictado nativo en el teclado (Gboard u OEM) dentro de los `textarea`.
+>   El APK se compila **sin `module-dictado`** (sin `cpal`, sin `tinyasr`,
+>   sin modelo de ~32 MiB, sin permiso `RECORD_AUDIO`).
+> - El pulido de UI tablet es el primer paso y vale también para desktop.
+> - Los builds de Android se suman a `.github/workflows/release.yml`.
+>
+> **Decisión abierta crítica**: ¿el APK v1 es una **instalación standalone**
+> (aislada, con export/backup/restore móvil) o espera a **Fase 4 (sync)**
+> para compartir historial con la PC? Ver §2 y §7.
+
+---
+
+## 1. Opinión y encuadre
+
+La UI actual ya tiene una base responsive decente (grids `sm:`/`md:`,
+drawer con `max-w-[85vw]`, `Dialog` con foco atrapado, tablas con
+`overflow-x-auto`, formularios que se apilan). No hace falta rehacer la UI:
+falta una **pasada tablet-first** (táctil, alturas dinámicas, botón atrás,
+teclado virtual) y resolver los flujos que hoy son **desktop-only**
+(exportar a carpeta, elegir carpeta de backup con `dialog.open`, revelar
+en carpeta, imprimir con iframe).
+
+Recomendación de secuencia:
+
+1. **Pulido UI/UX tablet** (bajo riesgo, mejora desktop también).
+2. **Bootstrap Android + APK debug** en CI (sin dictado, sin sync).
+3. **Flujos móviles de datos** (export/backup/restore compartibles/SAF).
+4. **APK release firmado** + QA en tablet real + checksums.
+5. Sync multi-dispositivo sigue siendo Fase 4; no se adelanta por el APK.
+
+## 2. Alcance y decisión de producto
+
+| En alcance (tablet v1) | Fuera de alcance |
+|---|---|
+| Pulido UI tablet (táctil, `dvh`, safe-area, botón atrás, modales, teclado) | Dictado por voz propio en Android (se usa el teclado nativo) |
+| Proyecto Android Tauri 2 (`src-tauri/gen/android`) | iOS |
+| Build APK en `release.yml` (firmado) para Care y Vet | Sync / multi-dispositivo (Fase 4) |
+| Export/backup/restore accesibles en Android (share/SAF) | Teleconsulta / cámara / métricas |
+| APK arm64 (y variantes que hagan falta) + `SHA256SUMS` | Auto-updater (en mobile no existe; updates por APK/tienda) |
+| QA en tablet real + docs de instalación | Play Store como requisito (puede ser sideload o tienda) |
+
+**Standalone vs sync**: sin Fase 4, el APK es una instalación independiente
+(igual que hoy una PC sin sync). Para que tenga valor real en una tablet
+del consultorio hay que poder **exportar y respaldar/restaurar** desde el
+dispositivo; si no se resuelve eso, el APK v1 solo sirve como demo/prueba
+y la release pública de mobile debería esperar a Fase 4.
+
+## 3. Pulido UI/UX para tablet
+
+Hallazgos concretos en el código actual:
+
+- **Táctil y tipografía**: varios controles usan `text-xs` y `px-3 py-1.5`
+  (header, drawer, `Button` 40 px, `CloseButton`). En tablet apuntar a
+  targets de **44–48 px** mínimos y texto más legible en listas/acciones.
+- **Viewport y barras del sistema**: `DashboardLayout` usa `min-h-screen` y
+  `PatientEhrView`/`Entity` usan `h-[calc(100vh-180px)]`. Pasar a
+  `min-h-dvh` / `100dvh` y respetar `env(safe-area-inset-*)` para barra de
+  estado/navegación y teclado virtual.
+- **Botón atrás de Android**: hoy no se maneja. Debe cerrar Drawer/Dialog,
+  cancelar edición/dictado (no aplica dictado en Android) o volver a la
+  vista anterior, **no salir de la app** desde cualquier pantalla.
+- **Teclado virtual y modales**: `AdminUsersPanel` tiene un modal
+  `fixed inset-0` propio (fuera del `Dialog` compartido); unificarlo y
+  verificar que no se corte con el teclado. Inputs `text-sm` pueden causar
+  zoom automático en algunos webviews: usar 16 px/`text-base` en táctil.
+- **Paneles divididos**: `PatientEhrView`/`Entity` usan 12 columnas desde
+  `md` y lista con `max-h-[40vh]`. Validar tablet vertical (lista arriba,
+  detalle abajo) y horizontal (split), incluyendo landscape 10–13".
+- **Tablas y listas**: Auditoría ya scrollea horizontal; en tablet
+  simplificar columnas o pasar filas a tarjetas; listados de usuarios,
+  módulos y respaldos con botones/áreas más cómodas.
+- **QA visual**: viewports objetivo 768×1024 (portrait), 1024×768
+  (landscape), 1280×800 y tablet 10–13"; claro/oscuro; teclado abierto;
+  fuente del sistema grande; orientación cambiada en caliente.
+
+## 4. Flujos desktop-only que hay que resolver para Android
+
+| Flujo actual | Problema en Android | Propuesta |
+|---|---|---|
+| Export `.md` escribe en `app_local_data_dir/exports` y `MedicoView` ofrece “Revelar en carpeta” (`revealItemInDir`) | `revealItemInDir` es desktop-only y el usuario no accede al directorio de la app | Mostrar **Compartir (sharesheet)** o **Guardar en Descargas/Archivos** (SAF) del `.md` generado; ocultar “Revelar en carpeta” en mobile |
+| Backup: `AdminBackupPanel` usa `dialog.open({ directory: true })` para destino y `revealItemInDir` | En Android el picker de carpeta devuelve `content://` que Rust no puede usar como path de filesystem | Crear el respaldo en el dir de la app y **exportar/compartir** (SAF); para restore, elegir el archivo/zip vía SAF y copiarlo al dir de la app antes de validar/restaurar |
+| Restore: elige carpeta con `dialog.open({ directory: true })` | Mismo problema de `content://` | Flujo SAF por archivo + confirmación; misma validación de manifest/firma |
+| Solicitudes: `printHtml` con iframe + `window.print()` | Impresión poco confiable en Android WebView | En mobile usar siempre `navigator.share`/sharesheet (o PDF vía share); desktop mantiene impresión |
+| `revealItemInDir` en general | Desktop-only | Helper `isMobile()`/target-aware con fallback share/SAF |
+| Botón atrás | Sin manejo → sale de la app | Listener Tauri de back: cerrar modal/drawer, cancelar formulario, navegar |
+
+## 5. Dictado en Android — decisión y consecuencias
+
+**Decisión 2026-12-31: excluido del APK.** El teclado nativo de Android
+(Gboard/OEM) ya ofrece dictado por voz en cualquier `textarea`; no tiene
+sentido cargar un motor propio en tablets.
+
+Consecuencias técnicas (todas a favor):
+
+- Compilar Android con **`--no-default-features --features module-solicitudes`**
+  (o el equivalente de Tauri CLI) para dejar fuera `module-dictado` y sus
+  dependencias opcionales (`cpal`, `tinyasr`).
+- El APK no lleva el modelo de ~32 MiB ni requiere `pnpm fetch:dictado` en
+  el job Android; `resources/dictado/.gitkeep` mantiene válido
+  `bundle.resources` en checkout limpio.
+- Sin `RECORD_AUDIO` en el manifest ni permisos de micrófono.
+- La UI se adapta sola: al no estar compilado el módulo,
+  `is_module_available("dictado")` devuelve `false` y `EntryForm` no
+  muestra micrófonos.
+- En desktop Med/Vet el módulo sigue igual (default on, modelo empaquetado).
+
+## 6. Build Android y CI/CD
+
+Hoy no hay proyecto Android (`src-tauri/gen/` solo contiene schemas; no
+existe `gen/android`).
+
+Pasos técnicos:
+
+1. **Bootstrap**: `pnpm tauri android init` (requiere Android SDK/NDK +
+   JDK 17 local o en CI) y commitear `src-tauri/gen/android` (manifest,
+   Gradle, iconos/recursos; ignorar solo outputs de build).
+2. **Job `android` en `release.yml`**:
+   - Runner Ubuntu con JDK 17, Android SDK/NDK y targets Rust
+     `aarch64-linux-android` (+ `armv7-linux-androideabi` si se quiere
+     cubrir tablets viejas; `x86_64` solo para emulador si se testea).
+   - `pnpm install --frozen-lockfile` (sin `pnpm fetch:dictado`).
+   - `pnpm tauri android build --apk` con las features sin dictado
+     (`--no-default-features --features module-solicitudes`).
+   - Build Care (med) y Vet (vet) con el overlay de perfil; normalizar
+     nombre de APK (espacios → puntos) y staging en `dist-android/`.
+   - Firmar con keystore en **GitHub Secrets** (`ANDROID_KEYSTORE_BASE64`,
+     `KEY_ALIAS`, `KEY_PASSWORD`, `STORE_PASSWORD`); la clave se guarda
+     también offline (perderla = no poder actualizar el APK instalado).
+   - Subir artifact `installers-android` y adjuntar al release en tags.
+3. **`checksums` job**: incluir `dist-android/*.apk` en `SHA256SUMS` (hoy
+   junta `installers-*`; agregar el patrón `installers-android`).
+4. **Versiones**: el `versionName` sale de `tauri.conf.json` (fuente única);
+   `versionCode` de Android debe incrementarse en cada release (revisar
+   configuración generada o script de sync).
+5. **APIs/nativeSDK**: verificar `minSdk`/`targetSdk` y comportamiento de
+   WebView; sin `cpal` no depende de AAudio/API 26, pero confirmar el
+   mínimo real de Tauri 2 y de los plugins (`dialog`, `opener`).
+6. **Distribución**: sideload de APK (web/release) o Play Store; updates
+   manuales (no auto-updater). Si va a Play: Data Safety, política de
+   privacidad, y **AGPL-3.0-or-later** implica ofrecer el source
+   correspondiente (el repo ya es público).
+7. **Docs**: guía de instalación APK (habilitar orígenes desconocidos en
+   sideload / instalación por Play), notas de release por plataforma,
+   `docs/GUIA-USUARIO/`.
+
+## 7. Sin sync: implicancia de producto
+
+- El roadmap (`docs/roadmap.md` §"Futuro: Mobile") dice mobile **después**
+  de Fase 4 porque un dispositivo sin sync es una copia huérfana.
+- Con este APK:
+  - Datos en la tablet quedan **solo en la tablet** hasta implementar
+    export/backup/restore móvil o sync.
+  - Backup/restore vía SAF es el puente mínimo entre PC y tablet.
+  - Si el objetivo es "tablet como dispositivo único del consultorio", el
+    APK standalone tiene sentido y es útil; si el objetivo es "misma HC en
+    PC y tablet", hay que esperar Fase 4 o declarar el APK como
+    experimental/standalone.
+- Dejar esta decisión explícita antes de publicar una release estable de
+  APK.
+
+## 8. Fases de implementación
+
+- **Fase 0 — Documento y decisiones (✅ 2026-12-31)**: este archivo;
+  decisión de excluir dictado en Android; alcance y riesgos.
+- **Fase 1 — Pulido UI tablet (pendiente)**: touch targets/type, `dvh` y
+  safe-area, back button, modal de usuarios → `Dialog`, inputs 16 px,
+  tablas/listas, QA visual en viewports tablet; tests de invariantes y
+  smoke manual.
+- **Fase 2 — Bootstrap Android + APK debug (pendiente)**: `tauri android
+  init`, build local/emulador con `--no-default-features --features
+  module-solicitudes`, job Android en CI, APK debug sin firmar.
+- **Fase 3 — Flujos móviles de datos (pendiente)**: export share/SAF,
+  backup `create_backup` → exportar/share, restore desde SAF, impresión
+  mobile por share, `revealItemInDir` target-aware.
+- **Fase 4 — Release APK firmado (pendiente)**: keystore/secrets, build
+  release Care+Vet, artifact `installers-android`, `SHA256SUMS`, QA en
+  tablet real, notas de release y guía de instalación.
+- **Fase 5 — Post-Fase 4 (sync) (futuro)**: sincronización multi-dispositivo
+  y eventual distribución en tienda.
+
+## 9. Riesgos
+
+- **Aislamiento de datos sin sync** → mitigación: backup/export/restore
+  móvil (Fase 3) o esperar Fase 4; dejar claro en notas.
+- **SAF / `content://`** → los pickers de Android no son paths de
+  filesystem; hay que rediseñar backup/restore/export para copiar/compartir,
+  no para usar rutas arbitrarias.
+- **Firma y updates**: keystore perdido = no se puede actualizar un APK
+  sideload; custodia en secrets + copia offline. Sin auto-updater mobile.
+- **Gradle/NDK/CI**: suma tiempo de build y una toolchain nueva; hitos
+  chicos (primero APK debug, después firmado).
+- **WebView Android**: diferencias de impresión (`window.print`), teclado
+  virtual, back button, safe areas; QA en dispositivo real obligatorio.
+- **Tamaño/rendimiento**: sin modelo de dictado el APK baja mucho; igual
+  medir arranque/SQLite en tablet modesta.
+- **Alcance**: no convertir "APK tablet" en adelantar sync, teleconsulta o
+  iOS; una cosa a la vez.
+- **Licencia**: distribuir binarios AGPL exige ofrecer el source
+  correspondiente; el repo público lo cubre mientras se sea el único
+  copyright holder (ver `docs/module-contract.md` §9).
+
+## 10. Criterios de aceptación — tablet v1
+
+- [ ] UI usable con dedo en 8–13" vertical y horizontal: botones ≥44 px,
+      sin cortes con teclado abierto, sin zoom involuntario en inputs.
+- [ ] Botón atrás cierra modales/drawer o vuelve; no cierra la app desde
+      pantallas internas.
+- [ ] Login, pacientes, SOAP/entries, export y solicitudes funcionan
+      offline en tablet.
+- [ ] Export/backup/restore accesibles desde Android (share/SAF) y
+      verificados entre PC y tablet.
+- [ ] APK firmado de Care y Vet generado en `release.yml`, con
+      `SHA256SUMS` y smoke test en tablet real.
+- [ ] Dictado no aparece en UI Android ni requiere permisos de micrófono;
+      en desktop sigue funcionando igual.
+- [ ] Documentación de instalación/limitaciones publicada.
