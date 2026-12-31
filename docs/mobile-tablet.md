@@ -241,6 +241,18 @@ Pasos técnicos:
     (`adb install`), y definir estrategia de identificador/paquete para
     Fichio Vet (hoy el gen/android está generado para Care; Vet necesita
     flavors o proyecto separado).
+  - **Probar el APK con Tinydroid (opcional, dev/test)**: Tinydroid
+    (<https://github.com/zhinea/tinydroid>) es una capa de compatibilidad
+    Android 11 (API 30) sin VM. El APK debug Care es arm64-v8a y encaja:
+    requiere Chrome/Chromium en la máquina host para el WebView (o
+    `TINYDROID_BROWSER`), no usa micrófono/cámara/Google Play, y el
+    `minSdk` 24 es compatible con API 30. Correr en Linux x86-64 real (no
+    VM/WSL/container), p. ej. `./tinydroid --adb --net` o `--serve 8080
+    --net --adb`, y luego `adb connect localhost:5555` + `adb install -r`;
+    el APK debug es debuggable (logcat/uiautomator funcionan). Probar con
+    `--landscape`/rotación si hace falta. Licencia PolyForm Noncommercial:
+    gratis para uso personal y devs individuales trabajando solos; una
+    empresa necesita licencia paga.
 - **Fase 3 — Flujos móviles de datos (pendiente)**: export share/SAF,
   backup `create_backup` → exportar/share, restore desde SAF, impresión
   mobile por share, `revealItemInDir` target-aware.
