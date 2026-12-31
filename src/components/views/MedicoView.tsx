@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { formatError } from "../../utils/errors";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
+import { save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { Navbar, Tab } from "../../components/ui/Navbar";
 import { Button } from "../../components/ui/Button";
 import { Alert } from "../../components/ui/Alert";
@@ -20,6 +21,7 @@ import { withAutoLockSuspended } from "../../stores/useAutoLockStore";
 import { BLIND_INDEX_LABEL } from "../../utils/schema";
 import { useModuleAvailable } from "../../hooks/useModuleAvailable";
 import { useBackHandler } from "../../utils/backButton";
+import { isMobilePlatform } from "../../utils/platform";
 import {
   ClipboardList,
   Clock,
@@ -64,6 +66,8 @@ export function MedicoView() {
   const [exporting, setExporting] = useState(false);
   const [exportResult, setExportResult] = useState<ExportResult | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
+  const [exportSaved, setExportSaved] = useState(false);
+  const mobile = isMobilePlatform();
   // `null` = todavía no se consultó: evita parpadeos y redirecciones
   // prematuras. El hook revalida al activar/desactivar módulos y al enfocar.
   const solicitudesAvailable = useModuleAvailable("solicitudes");
@@ -89,6 +93,7 @@ export function MedicoView() {
   useEffect(() => {
     setExportResult(null);
     setExportError(null);
+    setExportSaved(false);
   }, [selectedPatient?.id]);
 
   const handleExport = async () => {
@@ -96,6 +101,7 @@ export function MedicoView() {
     setExporting(true);
     setExportResult(null);
     setExportError(null);
+    setExportSaved(false);
     try {
       // Un solo roundtrip: el backend descifra, renderiza y escribe —
       // el snapshot (datos sensibles) nunca cruza el IPC. Se pausa el
@@ -117,6 +123,28 @@ export function MedicoView() {
     if (!exportResult) return;
     try {
       await revealItemInDir(exportResult.path);
+    } catch (e) {
+      setExportError(formatError(e));
+    }
+  };
+
+  const handleSaveExport = async () => {
+    if (!exportResult) return;
+    setExportError(null);
+    try {
+      const dest = await withAutoLockSuspended(() =>
+        saveDialog({
+          title: "Guardar historia clínica (.md)",
+          defaultPath: exportResult.filename,
+          filters: [{ name: "Markdown", extensions: ["md"] }],
+        }),
+      );
+      if (typeof dest !== "string") return;
+      await invoke("save_export_copy", {
+        sourcePath: exportResult.path,
+        dest,
+      });
+      setExportSaved(true);
     } catch (e) {
       setExportError(formatError(e));
     }
@@ -204,11 +232,20 @@ export function MedicoView() {
                   <code title={exportResult.sha256}>
                     {exportResult.sha256.slice(0, 12)}…
                   </code>
+                  {mobile && exportSaved && (
+                    <span className="text-success-text"> · copia guardada ✓</span>
+                  )}
                 </span>
                 <div className="flex items-center gap-2 shrink-0">
-                  <Button variant="success" onClick={handleReveal}>
-                    Revelar en carpeta
-                  </Button>
+                  {mobile ? (
+                    <Button variant="success" onClick={() => void handleSaveExport()}>
+                      Guardar copia…
+                    </Button>
+                  ) : (
+                    <Button variant="success" onClick={handleReveal}>
+                      Revelar en carpeta
+                    </Button>
+                  )}
                   <CloseButton onClick={() => setExportResult(null)} />
                 </div>
               </div>

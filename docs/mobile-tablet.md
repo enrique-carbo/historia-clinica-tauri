@@ -102,9 +102,8 @@ sentido cargar un motor propio en tablets.
 
 Consecuencias técnicas (todas a favor):
 
-- Compilar Android con **`--no-default-features --features module-solicitudes`**
-  (o el equivalente de Tauri CLI) para dejar fuera `module-dictado` y sus
-  dependencias opcionales (`cpal`, `tinyasr`).
+- El módulo `module-dictado` y sus dependencias (`cpal`, `tinyasr`) están
+  excluidos para `target_os = "android"` a nivel Cargo/cfg (ver Fase 2).
 - El APK no lleva el modelo de ~32 MiB ni requiere `pnpm fetch:dictado` en
   el job Android; `resources/dictado/.gitkeep` mantiene válido
   `bundle.resources` en checkout limpio.
@@ -116,29 +115,30 @@ Consecuencias técnicas (todas a favor):
 
 ## 6. Build Android y CI/CD
 
-Hoy no hay proyecto Android (`src-tauri/gen/` solo contiene schemas; no
-existe `gen/android`).
+El proyecto Android ya está generado y versionado en
+`src-tauri/gen/android/`; el job `android` de `release.yml` compila un APK
+debug arm64 de Care (artifact `android-debug`). Lo que queda para release:
 
 Pasos técnicos:
 
-1. **Bootstrap**: `pnpm tauri android init` (requiere Android SDK/NDK +
-   JDK 17 local o en CI) y commitear `src-tauri/gen/android` (manifest,
-   Gradle, iconos/recursos; ignorar solo outputs de build).
+1. **Bootstrap**: ✅ `pnpm tauri android init` + `src-tauri/gen/android/`
+   commiteado (manifest, Gradle, iconos/recursos).
 2. **Job `android` en `release.yml`**:
-   - Runner Ubuntu con JDK 17, Android SDK/NDK y targets Rust
-     `aarch64-linux-android` (+ `armv7-linux-androideabi` si se quiere
-     cubrir tablets viejas; `x86_64` solo para emulador si se testea).
-   - `pnpm install --frozen-lockfile` (sin `pnpm fetch:dictado`).
-   - `pnpm tauri android build --apk` con las features sin dictado
-     (`--no-default-features --features module-solicitudes`).
-   - Build Care (med) y Vet (vet) con el overlay de perfil; normalizar
-     nombre de APK (espacios → puntos) y staging en `dist-android/`.
-   - Firmar con keystore en **GitHub Secrets** (`ANDROID_KEYSTORE_BASE64`,
-     `KEY_ALIAS`, `KEY_PASSWORD`, `STORE_PASSWORD`); la clave se guarda
-     también offline (perderla = no poder actualizar el APK instalado).
-   - Subir artifact `installers-android` y adjuntar al release en tags.
-3. **`checksums` job**: incluir `dist-android/*.apk` en `SHA256SUMS` (hoy
-   junta `installers-*`; agregar el patrón `installers-android`).
+   - ✅ Runner Ubuntu con JDK 17, Android SDK/NDK (`ndk;29.0.13846066` en
+     workflow; el runner puede tener otro NDK instalado y lo elige) y target
+     Rust `aarch64-linux-android`.
+   - ✅ `pnpm install --frozen-lockfile` (sin `pnpm fetch:dictado`).
+   - ✅ `pnpm tauri android build --debug --apk --target aarch64`; el
+     módulo de dictado queda excluido por `cfg(target_os = "android")` y
+     deps target-specific (no requiere flags de features).
+   - Pendiente Fase 4: build Care+Vet (Vet necesita flavors/proyecto
+     separado), APK release firmado con keystore en **GitHub Secrets**
+     (`ANDROID_KEYSTORE_BASE64`, `KEY_ALIAS`, `KEY_PASSWORD`,
+     `STORE_PASSWORD`; la clave se guarda offline — perderla = no poder
+     actualizar el APK), artifact `installers-android` y adjuntarlo al
+     release en tags.
+3. **`checksums` job**: incluir `dist-android/*.apk` en `SHA256SUMS` cuando
+   el APK release se adjunte al release (hoy solo junta `installers-*`).
 4. **Versiones**: el `versionName` sale de `tauri.conf.json` (fuente única);
    `versionCode` de Android debe incrementarse en cada release (revisar
    configuración generada o script de sync).
@@ -253,9 +253,31 @@ Pasos técnicos:
     `--landscape`/rotación si hace falta. Licencia PolyForm Noncommercial:
     gratis para uso personal y devs individuales trabajando solos; una
     empresa necesita licencia paga.
-- **Fase 3 — Flujos móviles de datos (pendiente)**: export share/SAF,
-  backup `create_backup` → exportar/share, restore desde SAF, impresión
-  mobile por share, `revealItemInDir` target-aware.
+- **Fase 3 — Flujos móviles de datos (✅ 2026-12-31)**:
+  - `tauri-plugin-fs` registrado + helpers Rust `read_user_file` /
+    `write_user_file` que abren `content://`/`file://` con el
+    `ContentResolver` de Android (o path normal en desktop).
+  - **Backup móvil en `.zip`**: `create_backup_archive` crea el respaldo,
+    lo empaqueta (`zip_backup_dir`) y lo escribe en el destino de
+    `dialog.save` (SAF, p. ej. Descargas/Drive); `AdminBackupPanel` usa
+    `dialog.save`/`dialog.open` con filtro `.zip` y oculta “Revelar en
+    carpeta” en mobile. Desktop sigue con carpeta `respaldo-fecha/`.
+  - **Restore móvil**: `validate_backup_archive` lee el `.zip` elegido
+    (SAF), lo extrae a `restore_staging` con validación de nombres/entradas
+    y tamaño máximo, valida integridad/firma y devuelve `staging_path` para
+    el `restore_backup` existente (que limpia el staging al terminar).
+    `extract_backup_zip` rechaza traversal, subdirectorios y archivos
+    desconocidos.
+  - **Export `.md` móvil**: `save_export_copy` copia el `.md` ya exportado
+    (restringido a `exports/`) al destino elegido con `dialog.save`
+    (`content://`); `MedicoView` muestra “Guardar copia…” en mobile en vez
+    de “Revelar en carpeta”.
+  - `save_text_file` ahora escribe también `content://` (solicitudes
+    `.md`/`.html` funcionan con SAF); `printHtml` devuelve `false` en
+    mobile para caer al sharesheet; iframe de vista previa con `55dvh`.
+  - Tests: `zip_tests` en Rust (roundtrip + rechazo traversal/archivos
+    desconocidos), `AdminBackupPanel.test.tsx` (mobile zip/save/open y
+    desktop), `platform.test.ts`.
 - **Fase 4 — Release APK firmado (pendiente)**: keystore/secrets, build
   release Care+Vet, artifact `installers-android`, `SHA256SUMS`, QA en
   tablet real, notas de release y guía de instalación.

@@ -9,16 +9,16 @@ El "porqué" del diseño vive en `README.md` y `docs/` — acá va lo operativo.
 
 ```bash
 cd src-tauri
-cargo test                    # baseline: 269 tests, 0 fallas (1 ignored: regenerar fixture)
+cargo test                    # baseline: 271 tests, 0 fallas (1 ignored: regenerar fixture)
 cargo clippy --all-targets    # baseline: 0 warnings (CI corre con -D warnings)
 cd .. && npx tsc --noEmit     # baseline: sin errores
-pnpm test                     # baseline: 182 tests, 0 fallas (vitest; Node >= 22.12)
+pnpm test                     # baseline: 187 tests, 0 fallas (vitest; Node >= 22.12)
 pnpm version:check            # tauri.conf.json = package.json = Cargo.toml
 ```
 
 - Perfiles Med/Vet: verificar también `FICHIO_PROFILE=vet cargo test`
-  (mismo baseline 269) y `cargo test --no-default-features` (binario Free,
-  baseline 235: sin los tests de los módulos `solicitudes`/`dictado`) —
+  (mismo baseline 271) y `cargo test --no-default-features` (binario Free,
+  baseline 237: sin los tests de los módulos `solicitudes`/`dictado`) —
   build.rs copia el schema del perfil a OUT_DIR; `pnpm build` /
   `pnpm build:vet:frontend` compilan cada lado del frontend. Todo esto corre
   en CI (`.github/workflows/ci.yml`).

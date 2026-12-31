@@ -8,11 +8,17 @@ use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fs;
+use std::io::{Cursor, Read, Write};
 use std::path::{Path, PathBuf};
+use zip::write::SimpleFileOptions;
+use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 pub const MANIFEST_FILENAME: &str = "manifest.json";
 pub const BACKUP_PREFIX: &str = "respaldo-";
 const DB_FILENAME: &str = "historia_clinica.db";
+/// Tope de seguridad para descomprimir un respaldo .zip (PHI local).
+const MAX_ARCHIVE_UNCOMPRESSED_BYTES: u64 = 512 * 1024 * 1024;
+const MAX_ARCHIVE_ENTRIES: usize = 200;
 
 /// Un archivo dentro del respaldo, con su huella de integridad.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -239,6 +245,116 @@ pub fn create_backup(
     );
 
     Ok((dest, manifest))
+}
+
+// =======================================================================
+// ARCHIVO .ZIP (mobile: SAF guarda/elige un único archivo)
+// =======================================================================
+
+/// Empaqueta un directorio de respaldo (manifest + archivos planos) en un
+/// `.zip` con las entradas en la raíz. No acepta subdirectorios.
+pub fn zip_backup_dir(src_dir: &Path) -> Result<Vec<u8>, String> {
+    let mut names: Vec<String> = Vec::new();
+    for entry in fs::read_dir(src_dir)
+        .map_err(|e| format!("No se pudo leer el respaldo temporal: {}", e))?
+    {
+        let entry = entry.map_err(|e| format!("Error leyendo el respaldo temporal: {}", e))?;
+        if !entry.file_type().map(|t| t.is_file()).unwrap_or(false) {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name == MANIFEST_FILENAME {
+            names.push(name);
+        } else {
+            validate_file_name(&name)?;
+            names.push(name);
+        }
+    }
+    names.sort();
+    if !names.iter().any(|n| n == MANIFEST_FILENAME) {
+        return Err("El respaldo temporal no tiene manifest.json.".to_string());
+    }
+
+    let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+    let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+    for name in names {
+        let bytes = fs::read(src_dir.join(&name))
+            .map_err(|e| format!("No se pudo leer '{}': {}", name, e))?;
+        writer
+            .start_file(name.as_str(), options)
+            .map_err(|e| format!("No se pudo empaquetar '{}': {}", name, e))?;
+        writer
+            .write_all(&bytes)
+            .map_err(|e| format!("No se pudo escribir '{}' en el zip: {}", name, e))?;
+    }
+    let cursor = writer
+        .finish()
+        .map_err(|e| format!("No se pudo cerrar el archivo .zip: {}", e))?;
+    Ok(cursor.into_inner())
+}
+
+/// Descomprime un respaldo `.zip` a un directorio temporal. Solo admite
+/// entradas planas con los nombres válidos de un respaldo (manifest, DBs,
+/// wraps/vaults, seed_meta, sidecars WAL/`-shm`); rechaza rutas con
+/// separadores/`..` y limita entradas y tamaño total.
+pub fn extract_backup_zip(bytes: &[u8], dest_dir: &Path) -> Result<(), String> {
+    let mut archive = ZipArchive::new(Cursor::new(bytes))
+        .map_err(|e| format!("No es un archivo de respaldo .zip válido: {}", e))?;
+    fs_guard::ensure_private_dir(dest_dir)
+        .map_err(|e| format!("No se pudo preparar el directorio temporal: {}", e))?;
+
+    let mut total: u64 = 0;
+    let mut files = 0usize;
+    for i in 0..archive.len() {
+        let mut entry = archive
+            .by_index(i)
+            .map_err(|e| format!("Entrada corrupta en el .zip: {}", e))?;
+        let name = entry.name().to_string();
+        if entry.is_dir() {
+            return Err(format!("El respaldo no puede contener carpetas: {:?}", name));
+        }
+        if name.is_empty()
+            || name.contains('/')
+            || name.contains('\\')
+            || name == "."
+            || name == ".."
+        {
+            return Err(format!("Nombre de archivo inválido en el .zip: {:?}", name));
+        }
+        if name != MANIFEST_FILENAME {
+            if is_shm_sidecar(&name) {
+                // `-shm` es efímero: se ignora igual que en validate_backup.
+                continue;
+            }
+            validate_file_name(&name)?;
+            if !is_backup_candidate(&name) && !is_wal_sidecar(&name) {
+                return Err(format!("Archivo no permitido en el respaldo: {:?}", name));
+            }
+        }
+
+        files += 1;
+        if files > MAX_ARCHIVE_ENTRIES {
+            return Err("El respaldo .zip tiene demasiados archivos.".to_string());
+        }
+        let remaining = MAX_ARCHIVE_UNCOMPRESSED_BYTES.saturating_sub(total);
+        let mut content = Vec::new();
+        entry
+            .by_ref()
+            .take(remaining + 1)
+            .read_to_end(&mut content)
+            .map_err(|e| format!("No se pudo leer '{}' del .zip: {}", name, e))?;
+        if content.len() as u64 > remaining {
+            return Err("El respaldo .zip supera el tamaño máximo permitido.".to_string());
+        }
+        total += content.len() as u64;
+        fs_guard::write_private(&dest_dir.join(&name), &content)
+            .map_err(|e| format!("No se pudo extraer '{}': {}", name, e))?;
+    }
+
+    if files == 0 {
+        return Err("El archivo .zip está vacío.".to_string());
+    }
+    Ok(())
 }
 
 // =======================================================================
@@ -980,5 +1096,73 @@ mod tests {
             verify_manifest_signature(&manifest, &conn),
             SignatureStatus::Verified
         );
+    }
+}
+
+#[cfg(test)]
+mod zip_tests {
+    use super::*;
+    use std::io::Write;
+    use tempfile::TempDir;
+    use zip::write::SimpleFileOptions;
+    use zip::{CompressionMethod, ZipWriter};
+
+    #[test]
+    fn zip_backup_dir_y_extract_hacen_roundtrip() {
+        let src = TempDir::new().expect("tempdir src");
+        let dest = TempDir::new().expect("tempdir dest");
+        std::fs::write(src.path().join(MANIFEST_FILENAME), b"{\"fake\":true}").unwrap();
+        std::fs::write(src.path().join(DB_FILENAME), b"db-bytes").unwrap();
+        std::fs::write(src.path().join("vault_u1.bin"), b"vault-bytes").unwrap();
+        std::fs::write(src.path().join("vault_u1.salt"), b"salt-bytes").unwrap();
+
+        let bytes = zip_backup_dir(src.path()).expect("zip");
+        extract_backup_zip(&bytes, dest.path()).expect("extract");
+
+        assert_eq!(
+            std::fs::read(dest.path().join(MANIFEST_FILENAME)).unwrap(),
+            b"{\"fake\":true}"
+        );
+        assert_eq!(
+            std::fs::read(dest.path().join(DB_FILENAME)).unwrap(),
+            b"db-bytes"
+        );
+        assert_eq!(
+            std::fs::read(dest.path().join("vault_u1.bin")).unwrap(),
+            b"vault-bytes"
+        );
+        assert_eq!(
+            std::fs::read(dest.path().join("vault_u1.salt")).unwrap(),
+            b"salt-bytes"
+        );
+    }
+
+    fn zip_con_entrada(name: &str, content: &[u8]) -> Vec<u8> {
+        let mut w = ZipWriter::new(Cursor::new(Vec::new()));
+        let opts = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+        w.start_file(name, opts).unwrap();
+        w.write_all(content).unwrap();
+        w.finish().unwrap().into_inner()
+    }
+
+    #[test]
+    fn extract_rechaza_traversal_y_archivos_desconocidos() {
+        let dest = TempDir::new().expect("dest");
+        let traversal = zip_con_entrada("../evil.txt", b"x");
+        assert!(extract_backup_zip(&traversal, dest.path()).is_err());
+
+        let unknown = zip_con_entrada("evil.txt", b"x");
+        assert!(extract_backup_zip(&unknown, dest.path()).is_err());
+
+        let missing_manifest = zip_con_entrada(DB_FILENAME, b"db");
+        assert!(zip_backup_dir(
+            &{
+                let dir = TempDir::new().unwrap();
+                std::fs::write(dir.path().join(DB_FILENAME), b"db").unwrap();
+                dir.keep()
+            }
+        )
+        .is_err());
+        let _ = missing_manifest;
     }
 }

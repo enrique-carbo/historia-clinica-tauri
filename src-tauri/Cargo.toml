@@ -30,6 +30,11 @@ serde_json = "1"
 tauri = { version = "2", features = [] }
 tauri-plugin-opener = "2"
 tauri-plugin-dialog = "2"
+# Acceso Rust a content:// URIs de Android (SAF): backup/restore y archivos
+# guardados por el usuario (`docs/mobile-tablet.md` Fase 3).
+tauri-plugin-fs = "2"
+# Respaldo móvil en un único archivo .zip.
+zip = { version = "2", default-features = false, features = ["deflate"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 hex = "0.4.3"

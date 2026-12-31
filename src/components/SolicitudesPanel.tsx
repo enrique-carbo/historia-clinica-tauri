@@ -719,7 +719,7 @@ function PreviewDialog({
           title={`Vista previa de ${preview.title}`}
           srcDoc={preview.html}
           sandbox=""
-          className="h-[55vh] w-full rounded-lg border border-border bg-white"
+          className="h-[55dvh] w-full rounded-lg border border-border bg-white"
         />
         <div className="flex flex-wrap justify-end gap-2">
           {canShare() && (

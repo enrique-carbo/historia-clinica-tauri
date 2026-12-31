@@ -19,6 +19,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_fs::init())
         .manage(DbState(Mutex::new(None)))
         .manage(CryptoState(Mutex::new(None)))
         .manage(SigningState(Mutex::new(None)))
@@ -122,9 +123,12 @@ pub fn run() {
             commands::verify_seed,
             commands::seed_status,
             commands::create_backup,
+            commands::create_backup_archive,
             commands::backup_status,
             commands::validate_backup,
+            commands::validate_backup_archive,
             commands::restore_backup,
+            commands::save_export_copy,
             commands::seed_recovery,
             commands::module_execute,
             commands::is_module_available,

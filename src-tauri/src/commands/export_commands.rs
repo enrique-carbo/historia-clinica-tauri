@@ -218,17 +218,21 @@ fn write_export(
 /// las descargas del frontend (solicitudes en `.md`/`.html`) pasan por acá.
 /// Devuelve `None` si el usuario cancela y el path escrito si guardó.
 #[tauri::command]
-pub async fn save_text_file(
-    app: AppHandle,
+pub async fn save_text_file<R: tauri::Runtime>(
+    app: AppHandle<R>,
     session_state: State<'_, SessionState>,
     default_filename: String,
     content: String,
 ) -> Result<Option<String>, CommandError> {
     require_session(&session_state)?;
 
-    // `blocking_save_file` no puede correr en el hilo principal.
+    // `blocking_save_file` no puede correr en el hilo principal. En mobile
+    // devuelve un FilePath::Url (content:// de SAF), que se escribe con el
+    // plugin fs (ContentResolver), no con std::fs.
+    let dialog_app = app.clone();
     let path = tauri::async_runtime::spawn_blocking(move || {
-        app.dialog()
+        dialog_app
+            .dialog()
             .file()
             .set_file_name(&default_filename)
             .blocking_save_file()
@@ -239,15 +243,44 @@ pub async fn save_text_file(
     let Some(path) = path else {
         return Ok(None);
     };
-    let path = path
-        .into_path()
-        .map_err(|e| CommandError::internal(e.to_string()))?;
-    // El contenido puede ser PHI (solicitudes): 0600 best-effort, porque el
-    // destino lo eligió el usuario y puede estar en un filesystem sin permisos.
-    fs_guard::write_private_best_effort(&path, content.as_bytes())
-        .map_err(|e| CommandError::internal(format!("Error escribiendo el archivo: {}", e)))?;
+    let dest = path.to_string();
+    // El contenido puede ser PHI (solicitudes): 0600 best-effort en paths
+    // locales; el destino lo eligió el usuario.
+    super::write_user_file(&app, &dest, content.as_bytes())?;
 
-    Ok(Some(path.to_string_lossy().into_owned()))
+    Ok(Some(dest))
+}
+
+/// Copia un `.md` ya exportado (en `<app_local_data_dir>/exports/`) a un
+/// destino elegido por el usuario. En Android `dest` es el `content://` que
+/// devuelve `dialog.save`; el contenido nunca cruza el IPC (se lee en Rust
+/// desde el archivo exportado, restricted a `exports/`).
+#[tauri::command]
+pub fn save_export_copy<R: tauri::Runtime>(
+    app: AppHandle<R>,
+    session_state: State<'_, SessionState>,
+    source_path: String,
+    dest: String,
+) -> Result<(), CommandError> {
+    require_staff(&session_state)?;
+    let app_dir = app
+        .path()
+        .app_local_data_dir()
+        .map_err(|_| CommandError::new(ERR_STORAGE_PATH))?;
+    let exports_dir = app_dir.join("exports");
+    let canonical_exports = exports_dir
+        .canonicalize()
+        .map_err(|e| CommandError::internal(format!("No se pudo abrir exports/: {}", e)))?;
+    let canonical_source = std::path::PathBuf::from(&source_path)
+        .canonicalize()
+        .map_err(|e| CommandError::internal(format!("No se encontró el export: {}", e)))?;
+    if !canonical_source.starts_with(&canonical_exports) {
+        return Err(CommandError::internal("Ruta de export inválida"));
+    }
+    let bytes = std::fs::read(&canonical_source)
+        .map_err(|e| CommandError::internal(format!("Error leyendo el export: {}", e)))?;
+    super::write_user_file(&app, &dest, &bytes)?;
+    Ok(())
 }
 
 #[cfg(test)]

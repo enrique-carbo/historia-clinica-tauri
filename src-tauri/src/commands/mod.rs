@@ -29,9 +29,12 @@ pub use crate::core::api::{record_audit, record_audit_anon};
 // --- HELPERS ---
 
 use crate::error::{CommandError, ERR_DB_NOT_INITIALIZED, ERR_VAULT_LOCKED};
+use crate::security::fs_guard;
 use crate::types::{DataKey, DbState};
 use rusqlite::Connection;
-use tauri::State;
+use std::path::Path;
+use tauri::{AppHandle, Runtime, State};
+use tauri_plugin_fs::{FilePath, FsExt, OpenOptions as FsOpenOptions};
 use zeroize::Zeroizing;
 
 /// Ejecuta operaciones sobre la DB manteniendo el Mutex bloqueado el menor tiempo posible.
@@ -61,4 +64,66 @@ pub fn get_data_key(data_key_state: &DataKey) -> Result<Zeroizing<[u8; 32]>, Com
         .as_ref()
         .map(|k| Zeroizing::new(**k))
         .ok_or_else(|| CommandError::new(ERR_VAULT_LOCKED))
+}
+
+fn is_uri_path(path: &str) -> bool {
+    path.starts_with("content://") || path.starts_with("file://")
+}
+
+/// Lee un archivo elegido por el usuario: path de filesystem en desktop o
+/// URI `content://`/`file://` en mobile (vía plugin fs, que usa el
+/// ContentResolver de Android).
+pub(crate) fn read_user_file<R: Runtime>(
+    app: &AppHandle<R>,
+    source: &str,
+) -> Result<Vec<u8>, CommandError> {
+    if is_uri_path(source) {
+        let path = FilePath::from_str_compat(source)?;
+        app.fs()
+            .read(path)
+            .map_err(|e| CommandError::internal(format!("No se pudo leer el archivo: {}", e)))
+    } else {
+        std::fs::read(source)
+            .map_err(|e| CommandError::internal(format!("No se pudo leer el archivo: {}", e)))
+    }
+}
+
+/// Escribe bytes en un destino elegido por el usuario: path en desktop o
+/// URI `content://`/`file://` en mobile (SAF / `ACTION_CREATE_DOCUMENT`).
+pub(crate) fn write_user_file<R: Runtime>(
+    app: &AppHandle<R>,
+    dest: &str,
+    bytes: &[u8],
+) -> Result<(), CommandError> {
+    use std::io::Write;
+
+    if is_uri_path(dest) {
+        let path = FilePath::from_str_compat(dest)?;
+        let mut opts = FsOpenOptions::new();
+        opts.write(true).read(false).create(true).truncate(true);
+        let mut file = app
+            .fs()
+            .open(path, opts)
+            .map_err(|e| CommandError::internal(format!("No se pudo abrir el destino: {}", e)))?;
+        file.write_all(bytes)
+            .map_err(|e| CommandError::internal(format!("No se pudo escribir el archivo: {}", e)))?;
+        let _ = file.flush();
+        Ok(())
+    } else {
+        // PHI en reposo: best-effort porque el destino lo eligió el usuario.
+        fs_guard::write_private_best_effort(Path::new(dest), bytes)
+            .map_err(|e| CommandError::internal(format!("No se pudo escribir el archivo: {}", e)))
+    }
+}
+
+/// Helper de parseo para `FilePath` sin depender del tipo de error de FromStr.
+trait FilePathParseCompat: Sized {
+    fn from_str_compat(value: &str) -> Result<Self, CommandError>;
+}
+
+impl FilePathParseCompat for FilePath {
+    fn from_str_compat(value: &str) -> Result<Self, CommandError> {
+        use std::str::FromStr;
+        FilePath::from_str(value).map_err(|_| CommandError::internal("Ruta inválida"))
+    }
 }

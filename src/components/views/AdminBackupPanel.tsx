@@ -2,7 +2,7 @@ import { CloseButton } from "../ui/CloseButton";
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { formatError } from "../../utils/errors";
-import { open } from "@tauri-apps/plugin-dialog";
+import { open, save } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { Button } from "../ui/Button";
 import { Alert } from "../ui/Alert";
@@ -12,6 +12,7 @@ import { backupReminder } from "../../utils/backupReminder";
 import { StepUpDialog } from "../StepUpDialog";
 import { withAutoLockSuspended } from "../../stores/useAutoLockStore";
 import { clearFrontendSession } from "../../hooks/useVaultLock";
+import { isMobilePlatform } from "../../utils/platform";
 
 interface BackupFile {
   name: string;
@@ -32,6 +33,15 @@ interface BackupValidation {
   manifest: Manifest;
   signature_status: "verified" | "unverifiable";
   signature_warning: string | null;
+  staging_path?: string | null;
+}
+
+function suggestedArchiveName(): string {
+  const d = new Date();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `respaldo-fichio-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(
+    d.getDate(),
+  )}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}.zip`;
 }
 
 interface BackupInfo {
@@ -50,7 +60,7 @@ function formatBytes(bytes: number): string {
 }
 
 export function AdminBackupPanel() {
-
+  const mobile = isMobilePlatform();
   const { status: backupStatus, load: loadBackupStatus } = useBackupStore();
   const lastBackupDays = backupStatus
     ? backupReminder(backupStatus.last_backup_at).days
@@ -71,6 +81,8 @@ export function AdminBackupPanel() {
   const [pending, setPending] = useState<
     | {
         path: string;
+        /** Directorio real a restaurar (staging del .zip en mobile). */
+        restorePath: string;
         manifest: Manifest;
         signatureStatus: BackupValidation["signature_status"];
         signatureWarning: string | null;
@@ -86,6 +98,16 @@ export function AdminBackupPanel() {
     setCreating(true);
     try {
       const info = await withAutoLockSuspended(async () => {
+        if (mobile) {
+          // Android/SAF: un único archivo .zip elegido con ACTION_CREATE_DOCUMENT.
+          const dest = await save({
+            title: "Guardar respaldo",
+            defaultPath: suggestedArchiveName(),
+            filters: [{ name: "Respaldo Fichio", extensions: ["zip"] }],
+          });
+          if (typeof dest !== "string") return null;
+          return await invoke<BackupInfo>("create_backup_archive", { dest });
+        }
         const dest = await open({
           directory: true,
           title: "Elegir dónde guardar el respaldo",
@@ -108,6 +130,18 @@ export function AdminBackupPanel() {
     setNotice(null);
     try {
       const validation = await withAutoLockSuspended(async () => {
+        if (mobile) {
+          const file = await open({
+            multiple: false,
+            title: "Elegir respaldo (.zip)",
+            filters: [{ name: "Respaldo Fichio", extensions: ["zip"] }],
+          });
+          if (typeof file !== "string") return null;
+          const checked = await invoke<BackupValidation>("validate_backup_archive", {
+            srcPath: file,
+          });
+          return { src: file, checked };
+        }
         const src = await open({
           directory: true,
           title: "Elegir la carpeta del respaldo (respaldo-…)",
@@ -121,6 +155,7 @@ export function AdminBackupPanel() {
       if (!validation) return;
       setPending({
         path: validation.src,
+        restorePath: validation.checked.staging_path ?? validation.src,
         manifest: validation.checked.manifest,
         signatureStatus: validation.checked.signature_status,
         signatureWarning: validation.checked.signature_warning,
@@ -145,7 +180,7 @@ export function AdminBackupPanel() {
       await withAutoLockSuspended(() =>
         invoke("restore_backup", {
           request: {
-            srcPath: pending.path,
+            srcPath: pending.restorePath,
             forceUnverified: pending.signatureStatus !== "verified",
           },
         }),
@@ -226,10 +261,21 @@ export function AdminBackupPanel() {
           Generar respaldo
         </h3>
         <p className="text-xs text-text-muted">
-            Crea una carpeta <code className="text-text-secondary">respaldo-fecha</code> con la base de
-          datos, los vaults, los wraps de claves y la sal de instalación, más un{" "}
-          <code className="text-text-secondary">manifest.json</code> con la huella SHA-256 de cada
-          archivo. Guardalo en un disco externo o nube junto a tu frase semilla.
+          {mobile ? (
+            <>
+              Crea un archivo <code className="text-text-secondary">.zip</code> con la base de
+              datos, los vaults, los wraps de claves y la sal de instalación, más un{" "}
+              <code className="text-text-secondary">manifest.json</code> con la huella SHA-256 de
+              cada archivo. Guardalo en Descargas/Drive o compartilo junto a tu frase semilla.
+            </>
+          ) : (
+            <>
+              Crea una carpeta <code className="text-text-secondary">respaldo-fecha</code> con la
+              base de datos, los vaults, los wraps de claves y la sal de instalación, más un{" "}
+              <code className="text-text-secondary">manifest.json</code> con la huella SHA-256 de
+              cada archivo. Guardalo en un disco externo o nube junto a tu frase semilla.
+            </>
+          )}
         </p>
         <div className="flex justify-end">
           <Button onClick={handleCreate} disabled={creating}>
@@ -240,8 +286,10 @@ export function AdminBackupPanel() {
         {created && (
           <div className="border border-border-strong rounded-lg p-4 bg-canvas text-xs text-text-secondary flex flex-col gap-2">
             <div className="flex justify-between gap-4">
-              <span className="text-text-muted">Ruta</span>
-              <span className="text-text-primary break-all text-right">{created.path}</span>
+              <span className="text-text-muted">{mobile ? "Archivo" : "Ruta"}</span>
+              <span className="text-text-primary break-all text-right">
+                {mobile ? "Guardado en la ubicación elegida" : created.path}
+              </span>
             </div>
             <div className="flex justify-between">
               <span className="text-text-muted">Fecha</span>
@@ -258,7 +306,9 @@ export function AdminBackupPanel() {
               <Button variant="secondary" onClick={() => setCreated(null)}>
                 Listo
               </Button>
-              <Button onClick={() => revealItemInDir(created.path)}>Revelar en carpeta</Button>
+              {!mobile && (
+                <Button onClick={() => revealItemInDir(created.path)}>Revelar en carpeta</Button>
+              )}
             </div>
           </div>
         )}
@@ -277,14 +327,18 @@ export function AdminBackupPanel() {
 
         {!pending ? (
           <div className="flex justify-end">
-            <Button onClick={handlePickRestore}>Elegir carpeta de respaldo…</Button>
+            <Button onClick={handlePickRestore}>
+              {mobile ? "Elegir archivo de respaldo (.zip)…" : "Elegir carpeta de respaldo…"}
+            </Button>
           </div>
         ) : (
           <div className="border border-border-strong rounded-lg p-4 bg-canvas flex flex-col gap-3">
             <div className="text-xs text-text-secondary flex flex-col gap-2">
               <div className="flex justify-between gap-4">
-                <span className="text-text-muted">Carpeta</span>
-                <span className="text-text-primary break-all text-right">{pending.path}</span>
+                <span className="text-text-muted">{mobile ? "Archivo" : "Carpeta"}</span>
+                <span className="text-text-primary break-all text-right">
+                  {mobile ? "Archivo seleccionado (.zip)" : pending.path}
+                </span>
               </div>
               <div className="flex justify-between">
                 <span className="text-text-muted">Creado</span>

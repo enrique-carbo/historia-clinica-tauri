@@ -35,7 +35,9 @@ impl From<(std::path::PathBuf, backup::Manifest)> for BackupInfo {
     }
 }
 
-fn app_data_dir(app: &AppHandle) -> Result<std::path::PathBuf, CommandError> {
+fn app_data_dir<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+) -> Result<std::path::PathBuf, CommandError> {
     app.path()
         .app_local_data_dir()
         .map_err(|_| CommandError::new(ERR_STORAGE_PATH))
@@ -106,6 +108,137 @@ pub fn create_backup(
     Ok(info)
 }
 
+/// Genera un respaldo y lo escribe como un único `.zip` en `dest` (path en
+/// desktop o URI `content://` elegido con `dialog.save` en Android/SAF).
+/// Pensado para mobile, donde el picker de carpetas no existe y el usuario
+/// guarda el respaldo como archivo.
+#[tauri::command]
+pub fn create_backup_archive<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    db_state: State<'_, DbState>,
+    session: State<'_, SessionState>,
+    signing_state: State<'_, SigningState>,
+    dest: String,
+) -> Result<BackupInfo, CommandError> {
+    let actor = require_admin(&session)?;
+    let app_dir = app_data_dir(&app)?;
+
+    if let Some(host) = app.try_state::<crate::core::host::PluginHost>() {
+        host.checkpoint_open_dbs()?;
+    }
+
+    let tmp_parent = app_dir
+        .join("backup_tmp")
+        .join(uuid::Uuid::new_v4().to_string());
+    crate::security::fs_guard::ensure_private_dir(&tmp_parent)?;
+
+    let built = (|| -> Result<(backup::Manifest, Vec<u8>), CommandError> {
+        let (backup_dir, manifest) = {
+            let sign_guard = signing_state
+                .0
+                .lock()
+                .map_err(|_| CommandError::internal("Lock poisoned"))?;
+            let private_key_bytes = sign_guard
+                .as_ref()
+                .ok_or_else(|| CommandError::new(ERR_SIGNING_KEY_MISSING))?;
+            let guard = db_state
+                .0
+                .lock()
+                .map_err(|_| CommandError::internal("Lock poisoned"))?;
+            let conn = guard
+                .as_ref()
+                .ok_or_else(|| CommandError::new(ERR_DB_NOT_INITIALIZED))?;
+            backup::create_backup(
+                conn,
+                &app_dir,
+                &tmp_parent,
+                &actor.user_id,
+                private_key_bytes,
+            )?
+        };
+        let zip_bytes = backup::zip_backup_dir(&backup_dir)?;
+        Ok((manifest, zip_bytes))
+    })();
+
+    let _ = std::fs::remove_dir_all(&tmp_parent);
+    let (manifest, zip_bytes) = built?;
+    crate::commands::write_user_file(&app, &dest, &zip_bytes)?;
+
+    let info = BackupInfo {
+        path: dest,
+        app_version: manifest.app_version,
+        schema_version: manifest.schema_version,
+        created_at: manifest.created_at,
+        file_count: manifest.files.len(),
+        total_bytes: manifest.files.iter().map(|f| f.bytes).sum(),
+    };
+    {
+        let guard = db_state
+            .0
+            .lock()
+            .map_err(|_| CommandError::internal("Lock poisoned"))?;
+        let conn = guard
+            .as_ref()
+            .ok_or_else(|| CommandError::new(ERR_DB_NOT_INITIALIZED))?;
+        record_audit(
+            conn,
+            &actor.user_id,
+            "backup_created",
+            None,
+            &format!("respaldo .zip ({} archivos)", info.file_count),
+        )?;
+    }
+    Ok(info)
+}
+
+/// Valida un respaldo `.zip` elegido por el usuario (URI `content://` en
+/// Android vía `dialog.open` o path en desktop), lo descomprime a un
+/// directorio temporal de staging y devuelve el resultado con
+/// `staging_path` (la ruta a pasar luego a `restore_backup`).
+#[tauri::command]
+pub fn validate_backup_archive<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    session: State<'_, SessionState>,
+    db_state: State<'_, DbState>,
+    src_path: String,
+) -> Result<BackupValidation, CommandError> {
+    require_admin(&session)?;
+    let app_dir = app_data_dir(&app)?;
+    let bytes = crate::commands::read_user_file(&app, &src_path)?;
+
+    let staging_root = app_dir.join("restore_staging");
+    let _ = std::fs::remove_dir_all(&staging_root);
+    let staging = staging_root.join(uuid::Uuid::new_v4().to_string());
+    if let Err(e) = backup::extract_backup_zip(&bytes, &staging) {
+        let _ = std::fs::remove_dir_all(&staging);
+        return Err(CommandError::internal(format!(
+            "El archivo de respaldo no es válido: {}",
+            e
+        )));
+    }
+
+    let validated = {
+        let guard = db_state
+            .0
+            .lock()
+            .map_err(|_| CommandError::internal("Lock poisoned"))?;
+        let conn = guard
+            .as_ref()
+            .ok_or_else(|| CommandError::new(ERR_DB_NOT_INITIALIZED))?;
+        validate_with_signature(conn, &staging)
+    };
+    match validated {
+        Ok(mut validation) => {
+            validation.staging_path = Some(staging.to_string_lossy().into_owned());
+            Ok(validation)
+        }
+        Err(e) => {
+            let _ = std::fs::remove_dir_all(&staging);
+            Err(e)
+        }
+    }
+}
+
 /// Último respaldo registrado en `audit_log`.
 ///
 /// `audit_log` es la fuente local de verdad (el archivo de respaldo puede
@@ -151,6 +284,10 @@ pub struct BackupValidation {
     /// Razón si `signature_status` es `"unverifiable"` (restore requiere
     /// `force_unverified`).
     pub signature_warning: Option<String>,
+    /// Solo `validate_backup_archive`: directorio temporal ya extraído y
+    /// validado, listo para `restore_backup`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub staging_path: Option<String>,
 }
 
 /// Validación completa de un respaldo: hashes + esquema + firma. Una
@@ -173,11 +310,13 @@ fn validate_with_signature(
             manifest,
             signature_status: "verified".to_string(),
             signature_warning: None,
+            staging_path: None,
         }),
         backup::SignatureStatus::Unverifiable(w) => Ok(BackupValidation {
             manifest,
             signature_status: "unverifiable".to_string(),
             signature_warning: Some(w),
+            staging_path: None,
         }),
         backup::SignatureStatus::Forged(w) => {
             Err(CommandError::new(ERR_BACKUP_SIGNATURE_INVALID).with_param("reason", w))
@@ -331,6 +470,10 @@ pub fn restore_backup(
 
     // 5. Restaurar
     let restore_result = backup::restore_backup(src, &app_dir);
+    // El staging de un respaldo .zip (mobile) ya no hace falta tras copiar.
+    if src.starts_with(app_dir.join("restore_staging")) {
+        let _ = std::fs::remove_dir_all(src);
+    }
 
     // 6. Reabrir siempre (aunque la copia haya fallado, para no dejar la app sin base)
     let reopened = db::database::init_db(app_dir.clone());

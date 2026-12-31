@@ -6,9 +6,13 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { withAutoLockSuspended } from "../stores/useAutoLockStore";
+import { isMobilePlatform } from "./platform";
 
 export function printHtml(html: string): boolean {
   if (typeof document === "undefined") return false;
+  // El iframe + window.print() no es confiable en Android/iOS WebView:
+  // dejar que el caller caiga al sharesheet / guardar archivo.
+  if (isMobilePlatform()) return false;
 
   const iframe = document.createElement("iframe");
   iframe.setAttribute("aria-hidden", "true");
@@ -44,9 +48,9 @@ export function printHtml(html: string): boolean {
 }
 
 // El `<a download>` con blob no funciona de forma consistente en los webviews
-// de Tauri. El camino principal es el diálogo nativo + escritura en Rust; si
-// no hay runtime (dev en navegador) o es mobile (donde `dialog.save` devuelve
-// un `content://` que Rust no puede escribir), queda el sharesheet.
+// de Tauri. El camino principal es el diálogo nativo + escritura en Rust
+// (`save_text_file` escribe también content:// de SAF vía plugin fs); si no
+// hay runtime (dev en navegador) o falla, queda el sharesheet.
 export async function downloadText(
   filename: string,
   content: string,
