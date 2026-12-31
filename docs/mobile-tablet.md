@@ -237,10 +237,15 @@ Pasos técnicos:
     aarch64` para Care (med) y artifact `android-debug`
     (`Fichio.Care_<ver>_arm64-debug.apk`). No corre `pnpm fetch:dictado`
     ni adjunta al release todavía (firma/release = Fase 4).
-  - Pendiente: validar el job en Actions y probar el APK en tablet/emulador
-    (`adb install`), y definir estrategia de identificador/paquete para
-    Fichio Vet (hoy el gen/android está generado para Care; Vet necesita
-    flavors o proyecto separado).
+  - Validado en tablet real (2026-12-31): la app instala y funciona; icono
+    de Fichio aplicado, backup/restore `.zip` vía SAF, export `.md` con
+    “Guardar copia” y **Solicitudes → Imprimir / PDF** con diálogo nativo
+    de Android (`PrintPlugin.kt` + `print_html`).
+  - **Frente Android congelado por decisión 2026-12-31**: no se agregan
+    más features/plugins nativos por ahora. Pendiente para cuando se
+    retome: estrategia de identificador/paquete para Fichio Vet (hoy
+    `gen/android` es de Care; Vet necesita flavors o proyecto separado),
+    APK release firmado y publicación.
   - **Probar el APK con Tinydroid (opcional, dev/test)**: Tinydroid
     (<https://github.com/zhinea/tinydroid>) es una capa de compatibilidad
     Android 11 (API 30) sin VM. El APK debug Care es arm64-v8a y encaja:
