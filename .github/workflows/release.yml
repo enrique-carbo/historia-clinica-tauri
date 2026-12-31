@@ -193,3 +193,43 @@ jobs:
             echo "Crealo en la web y subí los .exe desde el artifact 'installers-windows',"
             echo "o volvé a correr este workflow con el release publicado."
           fi
+
+  checksums:
+    name: "SHA256SUMS (Linux + Windows)"
+    needs: [linux, windows]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Descargar instaladores de ambos jobs
+        uses: actions/download-artifact@v4
+        with:
+          pattern: installers-*
+          merge-multiple: true
+          path: dist
+
+      - name: Generar SHA256SUMS
+        run: |
+          cd dist
+          rm -f SHA256SUMS
+          sha256sum * > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Subir artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: checksums
+          path: dist/SHA256SUMS
+          if-no-files-found: error
+
+      - name: Adjuntar SHA256SUMS al release (solo tags)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/SHA256SUMS --clobber
+          else
+            echo "El release $TAG no existe todavía."
+            echo "Crealo en la web y subí dist/SHA256SUMS desde el artifact 'checksums',"
+            echo "o volvé a correr este workflow con el release publicado."
+          fi
