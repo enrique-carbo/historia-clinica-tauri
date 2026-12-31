@@ -76,7 +76,7 @@ export default function App() {
   //    para no mostrar el setup a quien ya la tiene configurada.
   if (isAdmin && !seedStatusLoaded) {
     return (
-      <div className="w-full max-w-md mx-auto mt-24 bg-surface p-8 rounded-lg border border-border text-center text-text-muted text-sm">
+      <div className="w-[calc(100%-2rem)] max-w-md mx-auto mt-8 sm:mt-24 bg-surface p-5 sm:p-8 rounded-lg border border-border text-center text-text-muted text-sm">
         Verificando frase semilla…
       </div>
     );

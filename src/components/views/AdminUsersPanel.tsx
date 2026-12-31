@@ -8,6 +8,7 @@ import { Input } from "../ui/Input";
 import { useAuthStore } from "../../stores/useAuthStore";
 import { formatDateTime } from "../../utils/dateUtils";
 import { StepUpDialog } from "../StepUpDialog";
+import { Dialog } from "../ui/Dialog";
 import { ChevronDown } from "lucide-react";
 
 interface UserRow {
@@ -135,8 +136,8 @@ export function AdminUsersPanel() {
 
   return (
     <div className="max-w-5xl mx-auto flex flex-col gap-6">
-      <div className="flex items-center justify-between">
-        <div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
           <h2 className="text-lg font-semibold text-text-primary">Gestión de Usuarios</h2>
           <p className="text-xs text-text-muted mt-1">
             Alta, baja lógica y recuperación de contraseñas. El historial nunca se
@@ -234,7 +235,7 @@ export function AdminUsersPanel() {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="w-full min-w-[720px] text-sm">
             <thead>
               <tr className="border-b border-border text-left text-xs uppercase tracking-wider text-text-muted">
                 <th className="px-4 py-3">Usuario</th>
@@ -284,7 +285,7 @@ export function AdminUsersPanel() {
                       {formatDateTime(u.last_login_at)}
                     </td>
                     <td className="px-4 py-3 text-right">
-                      <div className="inline-flex gap-2">
+                      <div className="inline-flex flex-wrap justify-end gap-2">
                         <button
                           onClick={() => handleToggleActive(u)}
                           disabled={isSelf}
@@ -295,7 +296,7 @@ export function AdminUsersPanel() {
                                 ? "Desactivar (baja lógica)"
                                 : "Reactivar"
                           }
-                          className="px-2.5 py-1 text-xs font-semibold rounded border border-border-strong text-text-primary hover:bg-surface-raised disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                          className="px-3 py-2 min-h-10 text-xs font-semibold rounded border border-border-strong text-text-primary hover:bg-surface-raised disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                         >
                           {u.is_active ? "Desactivar" : "Activar"}
                         </button>
@@ -311,7 +312,7 @@ export function AdminUsersPanel() {
                               ? "Usá «Cambiar contraseña» desde tu perfil"
                               : "Resetear contraseña (vault regenerado)"
                           }
-                          className="px-2.5 py-1 text-xs font-semibold rounded border border-amber-800 text-amber-600 hover:bg-amber-900/20 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                          className="px-3 py-2 min-h-10 text-xs font-semibold rounded border border-amber-800 text-amber-600 hover:bg-amber-900/20 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                         >
                           Reset contraseña
                         </button>
@@ -333,16 +334,18 @@ export function AdminUsersPanel() {
         )}
       </div>
 
-      {/* Modal de reset de contraseña */}
+      {/* Modal de reset de contraseña (Dialog compartido: foco, Escape,
+          backdrop y botón atrás de Android) */}
       {resetTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
-          <form
-            onSubmit={handleReset}
-            className="bg-surface border border-border-strong rounded-xl p-6 w-full max-w-md shadow-2xl"
-          >
-            <h3 className="text-base font-bold text-text-primary mb-1">
-              Resetear contraseña
-            </h3>
+        <Dialog
+          title="Resetear contraseña"
+          size="sm"
+          onClose={() => {
+            setResetTarget(null);
+            setResetPassword("");
+          }}
+        >
+          <form onSubmit={handleReset} className="flex flex-col">
             <p className="text-xs text-text-muted mb-4">
               Usuario: <span className="text-text-primary font-semibold">{resetTarget.username}</span>
             </p>
@@ -366,7 +369,7 @@ export function AdminUsersPanel() {
               placeholder="••••••••"
             />
 
-            <div className="mt-5 flex justify-end gap-3">
+            <div className="mt-5 flex flex-col-reverse sm:flex-row sm:justify-end gap-3">
               <Button
                 variant="ghost"
                 onClick={() => {
@@ -387,7 +390,7 @@ export function AdminUsersPanel() {
               </Button>
             </div>
           </form>
-        </div>
+        </Dialog>
       )}
 
       {stepUpOpen && resetTarget && (

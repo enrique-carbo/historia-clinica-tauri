@@ -12,7 +12,7 @@ cd src-tauri
 cargo test                    # baseline: 269 tests, 0 fallas (1 ignored: regenerar fixture)
 cargo clippy --all-targets    # baseline: 0 warnings (CI corre con -D warnings)
 cd .. && npx tsc --noEmit     # baseline: sin errores
-pnpm test                     # baseline: 176 tests, 0 fallas (vitest; Node >= 22.12)
+pnpm test                     # baseline: 182 tests, 0 fallas (vitest; Node >= 22.12)
 pnpm version:check            # tauri.conf.json = package.json = Cargo.toml
 ```
 

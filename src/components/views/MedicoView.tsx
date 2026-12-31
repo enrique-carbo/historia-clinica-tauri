@@ -19,6 +19,7 @@ import { useAuthStore } from "../../stores/useAuthStore";
 import { withAutoLockSuspended } from "../../stores/useAutoLockStore";
 import { BLIND_INDEX_LABEL } from "../../utils/schema";
 import { useModuleAvailable } from "../../hooks/useModuleAvailable";
+import { useBackHandler } from "../../utils/backButton";
 import {
   ClipboardList,
   Clock,
@@ -59,6 +60,7 @@ export function MedicoView() {
   const selectedPatient = usePatientStore((s) => s.selected?.patient ?? null);
   const activeUser = useAuthStore((s) => s.activeUser);
   const [showEntryForm, setShowEntryForm] = useState(false);
+  useBackHandler(() => setShowEntryForm(false), showEntryForm);
   const [exporting, setExporting] = useState(false);
   const [exportResult, setExportResult] = useState<ExportResult | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);

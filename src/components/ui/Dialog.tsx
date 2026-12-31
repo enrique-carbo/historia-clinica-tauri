@@ -13,6 +13,7 @@ import {
   type ReactNode,
 } from "react";
 import { Button } from "./Button";
+import { useBackHandler } from "../../utils/backButton";
 
 interface DialogProps {
   title: string;
@@ -28,6 +29,9 @@ export function Dialog({ title, onClose, children, size = "lg" }: DialogProps) {
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
   const previousFocus = useRef<HTMLElement | null>(null);
+
+  // Botón atrás de Android: cierra el diálogo (no sale de la app).
+  useBackHandler(onClose);
 
   useEffect(() => {
     previousFocus.current = document.activeElement as HTMLElement | null;
@@ -79,7 +83,7 @@ export function Dialog({ title, onClose, children, size = "lg" }: DialogProps) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-2 sm:p-4"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
@@ -91,10 +95,10 @@ export function Dialog({ title, onClose, children, size = "lg" }: DialogProps) {
         aria-labelledby={titleId}
         tabIndex={-1}
         onKeyDown={handleKeyDown}
-        className={`w-full outline-none ${size === "sm" ? "max-w-sm" : "max-w-3xl"} max-h-[90vh] overflow-y-auto rounded-xl border border-border bg-surface shadow-xl`}
+        className={`w-full outline-none ${size === "sm" ? "max-w-sm" : "max-w-3xl"} max-h-[90dvh] overflow-y-auto rounded-xl border border-border bg-surface shadow-xl`}
       >
         <div className="flex items-center justify-between gap-3 border-b border-border p-4">
-          <h2 id={titleId} className="text-sm font-bold text-text-primary">
+          <h2 id={titleId} className="text-base font-bold text-text-primary">
             {title}
           </h2>
           <Button size="sm" variant="ghost" onClick={onClose}>

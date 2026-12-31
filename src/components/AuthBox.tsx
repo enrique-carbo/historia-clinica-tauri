@@ -141,14 +141,14 @@ export function AuthBox() {
 
   if (bootstrap === null) {
     return (
-      <div className="w-full max-w-md mx-auto mt-24 bg-surface p-8 rounded-lg border border-border text-center text-text-muted text-sm">
+      <div className="w-[calc(100%-2rem)] max-w-md mx-auto mt-8 sm:mt-24 bg-surface p-5 sm:p-8 rounded-lg border border-border text-center text-text-muted text-sm">
         Verificando instalación…
       </div>
     );
   }
 
   return (
-    <div className="w-full max-w-md mx-auto mt-24 bg-surface p-8 rounded-lg border border-border shadow-2xl">
+    <div className="w-[calc(100%-2rem)] max-w-md mx-auto mt-8 mb-8 sm:mt-24 bg-surface p-5 sm:p-8 rounded-lg border border-border shadow-2xl">
       <h2 className="flex items-center gap-2 text-xl font-bold text-text-primary mb-1">
         {bootstrap ? (
           <>

@@ -12,6 +12,7 @@ import { EmptyState } from "./ui/EmptyState";
 import { calculateAge, formatDateTime } from "../utils/dateUtils";
 import { FLAT_PATIENT_FIELDS, BLIND_INDEX_LABEL } from "../utils/schema";
 import { ChevronDown } from "lucide-react";
+import { useBackHandler } from "../utils/backButton";
 
 // Campos ya mostrados en el encabezado de la ficha (nombre/apellido como
 // título, dni como badge, fecha_nacimiento como edad). El resto de los
@@ -38,6 +39,7 @@ export function PatientEhrView() {
   const [searchQuery, setSearchQuery] = useState("");
   const [isPatientDetailsOpen, setIsPatientDetailsOpen] = useState(false);
   const [showSoapForm, setShowSoapForm] = useState(false);
+  useBackHandler(() => setShowSoapForm(false), showSoapForm);
 
 
   useEffect(() => {
@@ -73,7 +75,7 @@ export function PatientEhrView() {
   }, [patient?.id]);
 
   return (
-  <div className="grid grid-cols-1 md:grid-cols-12 gap-6 h-auto md:h-[calc(100vh-180px)]">
+  <div className="grid grid-cols-1 md:grid-cols-12 gap-6 h-auto md:h-[calc(100dvh-180px)]">
     {/* PANEL IZQUIERDO: PADRÓN DE PACIENTES */}
     <div className="col-span-1 md:col-span-4 flex flex-col border border-border rounded-xl bg-surface overflow-hidden shadow-lg min-h-87.5 md:min-h-0">
       <div className="p-4 border-b border-border space-y-3 bg-surface">
@@ -90,7 +92,7 @@ export function PatientEhrView() {
         />
       </div>
 
-      <div className="flex-1 overflow-y-auto p-2 space-y-1 custom-scrollbar max-h-[40vh] md:max-h-none">
+      <div className="flex-1 overflow-y-auto p-2 space-y-1 custom-scrollbar max-h-[40dvh] md:max-h-none">
         {isLoading ? (
           <div className="flex justify-center py-8">
             <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-focus"></div>

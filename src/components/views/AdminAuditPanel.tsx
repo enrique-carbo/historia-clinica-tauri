@@ -104,7 +104,7 @@ export function AdminAuditPanel() {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="w-full min-w-[720px] text-sm">
             <thead>
               <tr className="border-b border-border text-left text-xs uppercase tracking-wider text-text-muted">
                 <th className="px-4 py-3">Fecha</th>

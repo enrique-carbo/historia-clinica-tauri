@@ -1,9 +1,15 @@
 // src/components/ui/Dialog.test.tsx
 import { useState } from "react";
-import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Dialog } from "./Dialog";
+import {
+  resetBackHandlersForTests,
+  triggerBackForTests,
+} from "../../utils/backButton";
+
+afterEach(() => resetBackHandlersForTests());
 
 function Harness({ onOuterKeyDown }: { onOuterKeyDown?: () => void }) {
   const [open, setOpen] = useState(false);
@@ -53,6 +59,19 @@ describe("Dialog", () => {
 
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(onOuterKeyDown).not.toHaveBeenCalled();
+  });
+
+  it("cierra con el botón atrás de Android (handler registrado)", async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+
+    await user.click(screen.getByRole("button", { name: "Abrir" }));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+    act(() => {
+      expect(triggerBackForTests()).toBe(true);
+    });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("mantiene Tab dentro del diálogo", async () => {

@@ -34,10 +34,11 @@ export function Button({
   };
 
   const sizes = {
-    sm: "px-3 py-1.5 text-xs",
-    md: "px-4 py-2 text-sm",
-    // Controles solo-ícono: cuadrado con target mínimo razonable (§13).
-    icon: "p-1.5 min-h-10 min-w-10 inline-flex items-center justify-center",
+    // Targets táctiles cómodos en tablet (≥44px los principales).
+    sm: "px-3 py-2 text-xs min-h-10",
+    md: "px-4 py-2.5 text-sm min-h-11",
+    // Controles solo-ícono: cuadrado 44×44.
+    icon: "p-1.5 min-h-11 min-w-11 inline-flex items-center justify-center",
   };
 
   return (

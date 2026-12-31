@@ -86,6 +86,24 @@ describe("AdminUsersPanel", () => {
     });
   });
 
+  it("abre el reset de contraseña en el Dialog compartido y Cancela lo cierra", async () => {
+    invokeMock.mockResolvedValueOnce(USERS);
+    const user = userEvent.setup();
+    render(<AdminUsersPanel />);
+
+    await screen.findByText("dra.perez");
+    const reset = screen
+      .getAllByRole("button", { name: "Reset contraseña" })
+      .find((b) => !b.hasAttribute("disabled"))!;
+    await user.click(reset);
+
+    expect(
+      screen.getByRole("dialog", { name: "Resetear contraseña" }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Cancelar" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
   it("no permite desactivar la propia cuenta", async () => {
     invokeMock.mockResolvedValueOnce(USERS);
 

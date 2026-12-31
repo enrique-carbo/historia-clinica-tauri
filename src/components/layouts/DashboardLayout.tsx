@@ -73,21 +73,21 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
   }
 
   return (
-    <div className="min-h-screen bg-canvas text-text-primary font-sans flex flex-col">
+    <div className="min-h-dvh bg-canvas text-text-primary font-sans flex flex-col">
       {/* HEADER */}
-      <header className="sticky top-0 z-10 bg-canvas/80 backdrop-blur-sm border-b border-border px-4 sm:px-10 py-4 flex justify-between items-center">
-        <div className="flex items-center gap-3">
+      <header className="sticky top-0 z-10 safe-top bg-canvas/80 backdrop-blur-sm border-b border-border px-3 sm:px-6 lg:px-10 py-4 flex justify-between items-center gap-2">
+        <div className="flex items-center gap-3 min-w-0">
           {/* Botón Hamburguesa */}
           <button
             onClick={openDrawer}
-            className="p-2 rounded-lg bg-surface border border-border text-text-primary hover:text-text-primary hover:bg-surface-raised transition-colors"
+            className="p-2 min-h-11 min-w-11 inline-flex items-center justify-center rounded-lg bg-surface border border-border text-text-primary hover:text-text-primary hover:bg-surface-raised transition-colors shrink-0"
             aria-label="Abrir menú"
           >
             <Menu size={20} aria-hidden="true" />
           </button>
 
-          <div>
-            <h1 className="text-lg sm:text-xl font-bold text-text-primary m-0">
+          <div className="min-w-0">
+            <h1 className="text-lg sm:text-xl font-bold text-text-primary m-0 truncate">
               {APP_NAME}
             </h1>
             <p className="text-xs text-text-muted mt-0.5 hidden sm:block">
@@ -97,7 +97,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
           </div>
         </div>
 
-        <div className="text-right flex items-center gap-2 sm:gap-4">
+        <div className="text-right flex items-center gap-2 sm:gap-3 shrink-0">
           <label className="hidden lg:flex items-center gap-1.5 text-xs text-text-muted">
             Bloqueo
             <select
@@ -118,7 +118,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
           {isAdmin && !isSeedConfigured && (
             <button
               onClick={() => setShowSeedSetup(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-warning-tint border border-warning-border text-warning-text rounded text-xs hover:border-warning-text transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-2 min-h-11 bg-warning-tint border border-warning-border text-warning-text rounded text-xs hover:border-warning-text transition-colors cursor-pointer"
               title="Configurar frase semilla"
             >
               <KeyRound size={16} aria-hidden="true" />{" "}
@@ -126,12 +126,12 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
               <span className="sm:hidden">Seed</span>
             </button>
           )}
-          <span className="text-xs sm:text-sm text-text-muted hidden sm:inline">
+          <span className="text-xs sm:text-sm text-text-muted hidden lg:inline">
             Usuario: <strong className="text-text-primary">{user.username}</strong>
           </span>
           <button
             onClick={handleLogout}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-surface-raised border border-border-strong text-text-primary rounded text-xs hover:bg-danger-tint/60 hover:border-danger-border hover:text-danger-text transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-2 min-h-11 bg-surface-raised border border-border-strong text-text-primary rounded text-xs hover:bg-danger-tint/60 hover:border-danger-border hover:text-danger-text transition-colors cursor-pointer"
           >
             <LockKeyhole size={16} aria-hidden="true" /> Cerrar
           </button>
@@ -153,7 +153,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
       <NavigationDrawer onLogout={handleLogout} />
 
       {/* CONTENIDO PRINCIPAL */}
-      <main className="flex-1 overflow-y-auto p-4 sm:p-10">{children}</main>
+      <main className="flex-1 overflow-y-auto p-3 sm:p-6 lg:p-10">{children}</main>
 
       {autoLock.warningSeconds !== null && (
         <AutoLockWarning

@@ -33,7 +33,7 @@ interface PatientListPanelProps {
 const INPUT_CLASSES =
   "w-full min-w-0 rounded-lg bg-field border border-border-strong px-3.5 py-2 text-sm text-text-primary focus:border-focus focus:ring-1 focus:ring-focus transition-colors outline-none";
 const SEARCH_BUTTON_CLASSES =
-  "shrink-0 rounded-lg bg-action-primary px-3.5 py-2 text-sm font-medium text-text-inverse hover:bg-action-primary-hover disabled:opacity-50 transition-colors";
+  "shrink-0 inline-flex items-center justify-center min-h-11 min-w-11 rounded-lg bg-action-primary px-3.5 py-2 text-sm font-medium text-text-inverse hover:bg-action-primary-hover disabled:opacity-50 transition-colors";
 
 export function PatientListPanel({
   entities,
@@ -58,7 +58,7 @@ export function PatientListPanel({
           <button
             type="button"
             onClick={onNew}
-            className="shrink-0 rounded-lg bg-action-primary px-3 py-1.5 text-xs font-bold text-text-inverse hover:bg-action-primary-hover transition-colors"
+            className="shrink-0 inline-flex items-center justify-center min-h-11 rounded-lg bg-action-primary px-3 py-2 text-xs font-bold text-text-inverse hover:bg-action-primary-hover transition-colors"
             title="Crear un paciente nuevo"
           >
             <span aria-hidden="true" className="text-lg">+</span><span className="hidden sm:inline ml-1">Nuevo</span>
@@ -107,7 +107,7 @@ export function PatientListPanel({
       </div>
 
       {/* Lista de Pacientes */}
-      <div className="flex-1 overflow-y-auto p-2 space-y-1 custom-scrollbar max-h-[50vh] md:max-h-none">
+      <div className="flex-1 overflow-y-auto p-2 space-y-1 custom-scrollbar max-h-[50dvh] md:max-h-none">
         {loading ? (
           <div className="flex justify-center py-8">
             <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-focus"></div>

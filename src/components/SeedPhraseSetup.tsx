@@ -57,7 +57,7 @@ export function SeedPhraseSetup({ onComplete }: SeedPhraseSetupProps) {
   };
 
   return (
-    <div className="min-h-screen bg-canvas flex items-center justify-center p-4">
+    <div className="min-h-dvh bg-canvas flex items-center justify-center p-3 sm:p-4 safe-top safe-bottom">
       <div className="w-full max-w-md">
         {/* Paso 1: Generar */}
         {step === "generate" && (

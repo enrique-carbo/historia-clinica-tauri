@@ -151,3 +151,57 @@ select {
   -webkit-user-select: text;
   user-select: text;
 }
+
+/* --- Tablet / touch (Fase 1 mobile-tablet, docs/mobile-tablet.md) --- */
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  min-height: 100dvh;
+  overscroll-behavior-y: none;
+}
+
+/* En dispositivos táctiles:
+   - inputs a 16px evitan el zoom automático al enfocar en webviews móviles;
+   - targets mínimos de 44px para botones/selects (los >44px no se achican);
+   - `manipulation` elimina delays/zoom por doble tap. */
+@media (pointer: coarse) {
+  input,
+  textarea,
+  select {
+    font-size: 16px !important;
+  }
+
+  button {
+    min-height: 44px;
+    min-width: 44px;
+  }
+
+  select,
+  [role="button"] {
+    min-height: 44px;
+  }
+
+  button,
+  a,
+  [role="button"] {
+    touch-action: manipulation;
+  }
+}
+
+/* Safe areas (notch / barra de estado / gestos) — en desktop env() = 0. */
+@supports (padding: env(safe-area-inset-top)) {
+  .safe-top {
+    padding-top: max(1rem, env(safe-area-inset-top));
+  }
+
+  .safe-bottom {
+    padding-bottom: max(1rem, env(safe-area-inset-bottom));
+  }
+}
+
+/* Viewport dinámico: el teclado virtual de Android/iOS redimensiona dvh. */
+.dvh-screen {
+  min-height: 100dvh;
+}

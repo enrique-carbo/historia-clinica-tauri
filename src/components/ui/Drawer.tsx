@@ -18,6 +18,7 @@ import {
 import { Button } from "./Button";
 import { ThemeToggle } from "./ThemeToggle";
 import { AppVersion } from "./AppVersion";
+import { useBackHandler } from "../../utils/backButton";
 
 interface NavigationDrawerProps {
   onLogout: () => void;
@@ -86,6 +87,9 @@ export function NavigationDrawer({ onLogout }: NavigationDrawerProps) {
   const usesAdminTabs = user?.role === "administrador" || user?.role === "asistente";
   const solicitudesAvailable = useModuleAvailable("solicitudes");
 
+  // Botón atrás de Android cierra el drawer si está abierto.
+  useBackHandler(closeDrawer, isDrawerOpen);
+
   const handleMenuClick = (key: string) => {
     if (usesMedicoTabs) {
       setActiveMedicoTab(key as MedicoTab);
@@ -119,18 +123,18 @@ export function NavigationDrawer({ onLogout }: NavigationDrawerProps) {
 
       {/* Panel del Drawer */}
       <aside
-        className={`absolute top-0 left-0 h-full w-80 max-w-[85vw] bg-surface border-r border-border text-text-primary shadow-2xl flex flex-col transform transition-transform duration-300 ease-in-out ${
+        className={`absolute top-0 left-0 h-dvh w-80 max-w-[85vw] bg-surface border-r border-border text-text-primary shadow-2xl flex flex-col transform transition-transform duration-300 ease-in-out ${
           isDrawerOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
         {/* Cabecera */}
-        <div className="p-4 border-b border-border flex justify-between items-center bg-canvas/50">
+        <div className="p-4 safe-top border-b border-border flex justify-between items-center bg-canvas/50">
           <h2 className="text-sm font-bold text-text-primary uppercase tracking-wider">
             Navegación
           </h2>
           <button
             onClick={closeDrawer}
-            className="p-1.5 rounded-lg text-text-secondary hover:text-text-primary hover:bg-surface-raised transition-colors"
+            className="p-2 min-h-11 min-w-11 inline-flex items-center justify-center rounded-lg text-text-secondary hover:text-text-primary hover:bg-surface-raised transition-colors"
             aria-label="Cerrar menú"
           >
             <X size={20} aria-hidden="true" />
@@ -160,7 +164,7 @@ export function NavigationDrawer({ onLogout }: NavigationDrawerProps) {
                 <li key={item.key}>
                   <button
                     onClick={() => handleMenuClick(item.key)}
-                    className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition-colors text-left ${
+                    className={`w-full flex items-center gap-3 px-3 py-3 min-h-11 rounded-lg text-sm transition-colors text-left ${
                       isActive
                         ? "bg-surface-raised text-text-primary"
                         : "text-text-primary hover:bg-surface-raised hover:text-text-primary"
@@ -189,7 +193,7 @@ export function NavigationDrawer({ onLogout }: NavigationDrawerProps) {
             Cerrar Bóveda
           </Button>
         </div>
-        <div className="p-4 border-t border-border">
+        <div className="p-4 safe-bottom border-t border-border">
           <AppVersion className="block w-full text-center" />
         </div>
       </aside>

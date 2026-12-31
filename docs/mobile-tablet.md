@@ -195,10 +195,31 @@ Pasos técnicos:
 
 - **Fase 0 — Documento y decisiones (✅ 2026-12-31)**: este archivo;
   decisión de excluir dictado en Android; alcance y riesgos.
-- **Fase 1 — Pulido UI tablet (pendiente)**: touch targets/type, `dvh` y
-  safe-area, back button, modal de usuarios → `Dialog`, inputs 16 px,
-  tablas/listas, QA visual en viewports tablet; tests de invariantes y
-  smoke manual.
+- **Fase 1 — Pulido UI tablet (✅ 2026-12-31)**:
+  - `index.css`: en `@media (pointer: coarse)` inputs/textareas/selects a
+    16 px (evita zoom al enfocar), botones/selects con target mínimo 44 px y
+    `touch-action: manipulation`; utilidades `safe-top`/`safe-bottom` y
+    `dvh`.
+  - Layout: `DashboardLayout`/`SeedPhraseSetup` con `min-h-dvh`, header
+    responsive con safe-area, `main` con paddings por breakpoint
+    (`p-3 sm:p-6 lg:p-10`), `AuthBox`/estado de seed con margen superior
+    reducido en mobile; `PatientEhrView`/`Entity`/`PatientListPanel` con
+    `100dvh`/`40dvh`/`50dvh`.
+  - `Button` con alturas táctiles (`min-h-11` md/icon, `min-h-10` sm),
+    `Drawer`/`Navbar`/`ThemeToggle`/búsqueda de pacientes con targets ≥44 px.
+  - `Dialog` y `Drawer` con `max-h-[90dvh]`/`h-dvh`, padding responsive;
+    modal de reset de `AdminUsersPanel` migrado al `Dialog` compartido
+    (foco atrapado, Escape, backdrop y back).
+  - Botón atrás de Android: `src/utils/backButton.ts` con stack LIFO +
+    `useBackHandler` en `Dialog`, `Drawer`, formularios SOAP/Entry; el
+    listener nativo `onBackButtonPress` se registra solo en Android mientras
+    haya handlers (sin handlers vuelve el comportamiento normal de salir).
+  - Tablas de Auditoría/Usuarios con `min-w-[720px]` dentro de
+    `overflow-x-auto` para no comprimir columnas en tablet.
+  - Tests: `backButton.test.ts` (LIFO, desregistro, listener Android),
+    `Dialog.test.tsx` (cierre por atrás), `AdminUsersPanel.test.tsx`
+    (reset en Dialog). Pendiente: QA visual en tablet real y smoke de
+    teclado/rotación.
 - **Fase 2 — Bootstrap Android + APK debug (pendiente)**: `tauri android
   init`, build local/emulador con `--no-default-features --features
   module-solicitudes`, job Android en CI, APK debug sin firmar.

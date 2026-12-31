@@ -120,7 +120,7 @@ export function ProfileView() {
   };
 
   return (
-    <div className="max-w-4xl mx-auto p-8 bg-surface rounded-xl border border-border shadow-lg">
+    <div className="max-w-4xl mx-auto p-4 sm:p-8 bg-surface rounded-xl border border-border shadow-lg">
       {error && (
         <Alert variant="error" className="mb-6">
           <div className="flex justify-between gap-4">
@@ -129,8 +129,8 @@ export function ProfileView() {
           </div>
         </Alert>
       )}
-      <div className="flex justify-between items-center mb-8 border-b border-border pb-4">
-        <h2 className="text-2xl font-bold text-text-primary flex items-center gap-2">
+      <div className="flex flex-wrap justify-between items-center gap-3 mb-8 border-b border-border pb-4">
+        <h2 className="text-xl sm:text-2xl font-bold text-text-primary flex items-center gap-2">
           <span aria-hidden="true">👨🏻‍⚕️</span> <span className="hidden md:inline">Datos del profesional</span>
         </h2>
         {!isEditing && (
