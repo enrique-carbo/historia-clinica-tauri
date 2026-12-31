@@ -11,7 +11,14 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { formatError } from "../utils/errors";
 import { moduleExecute } from "../utils/modules";
 import { useModuleAvailable } from "../hooks/useModuleAvailable";
-import { canShare, downloadText, printHtml, shareText } from "../utils/print";
+import {
+  canShare,
+  downloadText,
+  printHtml,
+  printHtmlNative,
+  shareText,
+} from "../utils/print";
+import { isMobilePlatform } from "../utils/platform";
 import { Alert } from "./ui/Alert";
 import { Button } from "./ui/Button";
 import { EmptyState } from "./ui/EmptyState";
@@ -706,7 +713,18 @@ function PreviewDialog({
   onClose: () => void;
   onError: (message: string) => void;
 }) {
+  const mobile = isMobilePlatform();
   const print = async () => {
+    if (mobile) {
+      try {
+        await printHtmlNative(preview.html, preview.title);
+        return;
+      } catch (e) {
+        if (await shareText(preview.title, preview.markdown)) return;
+        onError(formatError(e));
+        return;
+      }
+    }
     if (printHtml(preview.html)) return;
     if (await shareText(preview.title, preview.markdown)) return;
     onError("La impresión no está disponible en este dispositivo.");
@@ -756,8 +774,9 @@ function PreviewDialog({
           </Button>
         </div>
         <p className="text-[11px] text-text-muted">
-          «Imprimir / PDF» abre el diálogo del sistema, donde podés elegir
-          guardar como PDF.
+          {mobile
+            ? "«Imprimir / PDF» abre el diálogo de impresión de Android, donde podés elegir guardar como PDF o impresora."
+            : "«Imprimir / PDF» abre el diálogo del sistema, donde podés elegir guardar como PDF."}
         </p>
       </div>
     </Dialog>

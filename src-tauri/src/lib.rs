@@ -7,6 +7,7 @@ mod db;
 mod error;
 mod export;
 mod modules;
+mod print_plugin;
 mod security;
 mod types;
 
@@ -20,6 +21,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
+        .plugin(print_plugin::init())
         .manage(DbState(Mutex::new(None)))
         .manage(CryptoState(Mutex::new(None)))
         .manage(SigningState(Mutex::new(None)))
@@ -129,6 +131,7 @@ pub fn run() {
             commands::validate_backup_archive,
             commands::restore_backup,
             commands::save_export_copy,
+            print_plugin::print_html,
             commands::seed_recovery,
             commands::module_execute,
             commands::is_module_available,

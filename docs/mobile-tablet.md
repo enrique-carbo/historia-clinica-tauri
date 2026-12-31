@@ -275,6 +275,14 @@ Pasos técnicos:
   - `save_text_file` ahora escribe también `content://` (solicitudes
     `.md`/`.html` funcionan con SAF); `printHtml` devuelve `false` en
     mobile para caer al sharesheet; iframe de vista previa con `55dvh`.
+  - **Impresión PDF nativa en Android**: `PrintPlugin.kt` (proyecto
+    Android) usa `WebView.createPrintDocumentAdapter` + `PrintManager`
+    (diálogo del sistema: Guardar como PDF o impresora), expuesto por el
+    plugin Rust `print_plugin` → command `print_html`; `SolicitudesPanel`
+    usa `printHtmlNative` en mobile y mantiene el fallback sharesheet.
+  - **Icono Android**: se copiaron los mipmaps/adaptive icon de Fichio
+    (`src-tauri/icons/android/`) a `src-tauri/gen/android/app/src/main/res/`
+    (el bootstrap había dejado los iconos default de Tauri).
   - Tests: `zip_tests` en Rust (roundtrip + rechazo traversal/archivos
     desconocidos), `AdminBackupPanel.test.tsx` (mobile zip/save/open y
     desktop), `platform.test.ts`.

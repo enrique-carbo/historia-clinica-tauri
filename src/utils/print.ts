@@ -51,6 +51,17 @@ export function printHtml(html: string): boolean {
 // de Tauri. El camino principal es el diálogo nativo + escritura en Rust
 // (`save_text_file` escribe también content:// de SAF vía plugin fs); si no
 // hay runtime (dev en navegador) o falla, queda el sharesheet.
+/// Impresión nativa Android (diálogo PrintManager: PDF o impresora). Lanza
+/// si el backend falla; el caller decide fallback.
+export async function printHtmlNative(
+  html: string,
+  jobName: string,
+): Promise<void> {
+  await withAutoLockSuspended(() =>
+    invoke("print_html", { html, jobName }),
+  );
+}
+
 export async function downloadText(
   filename: string,
   content: string,
