@@ -221,7 +221,7 @@ Pasos técnicos:
     (reset en Dialog). Pendiente: QA visual en tablet real y smoke de
     teclado/rotación.
 - **Fase 2 — Bootstrap Android + APK debug (implementado 2026-12-31,
-  pendiente validar build en Actions)**:
+  ✅ validado en Actions y en tablet real el 2026-12-31)**:
   - Proyecto Android generado con `pnpm tauri android init` y versionado en
     `src-tauri/gen/android/` (package `ar.com.fichio.care`, minSdk 24,
     compileSdk/targetSdk 36; sin permiso de micrófono).
