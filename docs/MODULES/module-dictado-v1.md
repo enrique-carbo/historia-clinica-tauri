@@ -41,7 +41,7 @@ la app (el audio nunca sale del equipo y no se persiste).
 | Texto parcial en vivo + texto final insertado en el campo activo | Auto-submit, auto-firma, creación automática de entries |
 | Borrador editable: reemplaza selección o inserta en el cursor | Editar entries ya firmadas (son inmutables) |
 | Motor y captura de audio en Rust (backend) | Captura en webview (`getUserMedia`) o WASM (descartadas, §3) |
-| Modelo y VAD locales (bundle en release, Fase 3; dev con `pnpm fetch:dictado`) | Descarga on-demand en runtime (rompe el offline puro) |
+| Modelo y VAD locales (bundle en release; dev con `pnpm fetch:dictado`) | Descarga on-demand en runtime (rompe el offline puro) |
 | Sin DB propia ni persistencia de audio/transcripciones | Historial de dictados, logs de audio, analítica de uso |
 | Gate por módulo + `require_staff()` (solo profesional) | Dictado para rol `paciente` o `asistente` |
 | Desktop Med/Vet (Linux/Windows) | **Android/tablets**: el módulo está `cfg`-excluido (`not(target_os = "android")`) y `tinyasr`/`cpal` son deps solo desktop; se usa el dictado nativo del teclado (ver `docs/mobile-tablet.md`) |
@@ -116,7 +116,7 @@ gruesas.
 | Motor tinyasr + modelos cacheados | `DictadoState` (Rust, feature `module-dictado`) | El audio/PHI nunca cruza el IPC en crudo; carga única (~120 MiB RAM) y sin cambios de CSP |
 | Captura de micrófono | `capture.rs` con `cpal` (ALSA en Linux → `libasound2-dev` para compilar) | Evita inconsistencias de `getUserMedia` en WebKitGTK; mismo camino para desktop (mobile: adaptación por target, como el resto) |
 | Sesión de dictado activa | `Mutex<Inner>` + hilo `fichio-dictado` por sesión | Una sola sesión a la vez; inferencia no bloquea el IPC ni la UI; el audio se descarta al detener/cancelar |
-| Modelo + VAD | Archivos en `resources/dictado/` o app data (no commiteados) | `bundle.resources` en release queda para Fase 3 (§6) |
+| Modelo + VAD | Archivos en `resources/dictado/` o app data (no commiteados; `pnpm fetch:dictado` los descarga) | `bundle.resources` los incluye en el instalador (§6) |
 | UI | `EntryForm` + `useDictado` + `utils/dictado` | Botón de micrófono solo en textareas SOAP; parcial en vivo, inserción en cursor/selección al recibir `final`; sin tocar el resto de formularios |
 | DB propia | **No hay tablas** (`migrate` no-op) | No persiste nada: ni audio, ni transcripciones, ni preferencias. El host abre una `fichio-dictado.db` vacía al activar el módulo |
 
@@ -270,8 +270,10 @@ bloquea empezar a codear):
 - Tests: 13 nuevos (gate módulo/rol, whitelist SOAP, modelo ausente, estado
   stop/cancel, resampler, render de palabras) sin micrófono ni modelo; clippy
   `-D warnings` limpio; Free sigue en 235.
-- Pendiente de Fase 1 para cerrar: micrófono real + permisos en Linux y
-  Windows (requiere `libasound2-dev` en Linux) y muestra clínica real.
+- Probado manualmente en desarrollo con micrófono real en español (resultado
+  aceptable; ver `docs/releases/v0.5.0.md`). Queda pendiente para cerrar
+  validación: muestra clínica real formal (criterios 1–2) y smoke de
+  permisos de micrófono en los instaladores publicados Linux/Windows.
 
 Mitigación post-v1 si hace falta: `set_context_phrases` con un glosario
 clínico (términos de `entity_schema`/especialidad del profesional, a
@@ -330,9 +332,9 @@ tinyasr (0.1.0 no lo expone).
 | Modo de grabación | Toggle (implementado en `EntryForm`) |
 | Pasada | Streaming `Session`, `low_cpu: true`, 2 hilos |
 | Versión del motor | `tinyasr = "0.1.0"` crates.io (evita clonar ~2 GB del git del repo) |
-| Modelo | No commiteado; `pnpm fetch:dictado` con SHA-256; bundle en release en Fase 3 |
-| Feature default | On en default; Free (`--no-default-features`) sin módulos |
-| Perfiles | Compilado en med y vet (misma feature); decidir si se oculta por perfil en Fase 3 |
+| Modelo | No commiteado; `pnpm fetch:dictado` con SHA-256; bundle en release (`bundle.resources`) |
+| Feature default | On en default desktop; Free (`--no-default-features`) sin módulos; Android excluido por `cfg` |
+| Perfiles | Compilado en med y vet (misma feature); no se oculta por perfil |
 | Formato | Sin `tinypar` |
 | Borde del contrato | Commands/eventos propios con feature flag (extensión documentada) |
 

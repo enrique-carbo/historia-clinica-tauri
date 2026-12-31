@@ -1,10 +1,17 @@
 # 📱 APK para tablets Android — plan y decisiones
 
-### v1 — 2026-12-31 | Idea / plan preliminar — **no implementado**
+### v1 — 2026-12-31 | Fases 0–3 implementadas y validadas en tablet; frente congelado
 
-> **Estado**: documentado, sin código de Android todavía. Objetivo: pulir la
-> UI para tablets y preparar una release con **APK Android** (tablets) sin
-> romper el core desktop (Med/Vet).
+> **Estado**: **Fases 0–3 implementadas y validadas en tablet real
+> (2026-12-31)**: pulido UI tablet + botón atrás, proyecto Android Tauri 2
+> versionado en `src-tauri/gen/android/`, job `android` en `release.yml`
+> (APK **debug** arm64 de Fichio Care, artifact `android-debug`), flujos
+> móviles de datos con SAF (backup/restore `.zip` y export `.md`), impresión
+> PDF nativa en Solicitudes e icono de Fichio en el launcher.
+>
+> **Frente congelado (decisión 2026-12-31)**: no se agregan más features ni
+> plugins nativos por ahora. Queda para **Fase 4** (cuando se retome): APK
+> release firmado, Fichio Vet en Android y publicación.
 >
 > **Decisiones ya tomadas**:
 > - **El módulo de dictado NO va en Android**: Android/tablets ya tienen
@@ -13,22 +20,22 @@
 >   sin modelo de ~32 MiB, sin permiso `RECORD_AUDIO`).
 > - El pulido de UI tablet es el primer paso y vale también para desktop.
 > - Los builds de Android se suman a `.github/workflows/release.yml`.
->
-> **Decisión abierta crítica**: ¿el APK v1 es una **instalación standalone**
-> (aislada, con export/backup/restore móvil) o espera a **Fase 4 (sync)**
-> para compartir historial con la PC? Ver §2 y §7.
+> - **El APK v1 es standalone** (instalación independiente con
+>   backup/restore/export vía SAF) hasta que exista sync; cuando exista
+>   Fase 4 puede **sumarse como dispositivo de la instalación de la PC**
+>   (no fusiona bases standalone; ver §7).
 
 ---
 
-## 1. Opinión y encuadre
+## 1. Opinión y encuadre (diagnóstico inicial, 2026-12-31)
 
-La UI actual ya tiene una base responsive decente (grids `sm:`/`md:`,
-drawer con `max-w-[85vw]`, `Dialog` con foco atrapado, tablas con
-`overflow-x-auto`, formularios que se apilan). No hace falta rehacer la UI:
-falta una **pasada tablet-first** (táctil, alturas dinámicas, botón atrás,
-teclado virtual) y resolver los flujos que hoy son **desktop-only**
-(exportar a carpeta, elegir carpeta de backup con `dialog.open`, revelar
-en carpeta, imprimir con iframe).
+La UI ya tenía una base responsive decente (grids `sm:`/`md:`, drawer con
+`max-w-[85vw]`, `Dialog` con foco atrapado, tablas con `overflow-x-auto`,
+formularios que se apilan). No hacía falta rehacer la UI: hacía falta una
+**pasada tablet-first** (táctil, alturas dinámicas, botón atrás, teclado
+virtual) y resolver los flujos que eran **desktop-only** (exportar a
+carpeta, elegir carpeta de backup con `dialog.open`, revelar en carpeta,
+imprimir con iframe). Todo eso quedó resuelto en Fases 1–3 (§8).
 
 Recomendación de secuencia:
 
@@ -44,20 +51,27 @@ Recomendación de secuencia:
 |---|---|
 | Pulido UI tablet (táctil, `dvh`, safe-area, botón atrás, modales, teclado) | Dictado por voz propio en Android (se usa el teclado nativo) |
 | Proyecto Android Tauri 2 (`src-tauri/gen/android`) | iOS |
-| Build APK en `release.yml` (firmado) para Care y Vet | Sync / multi-dispositivo (Fase 4) |
-| Export/backup/restore accesibles en Android (share/SAF) | Teleconsulta / cámara / métricas |
-| APK arm64 (y variantes que hagan falta) + `SHA256SUMS` | Auto-updater (en mobile no existe; updates por APK/tienda) |
-| QA en tablet real + docs de instalación | Play Store como requisito (puede ser sideload o tienda) |
+| Build APK **debug** Care en `release.yml` (artifact `android-debug`) | Release firmado y Fichio Vet en Android (Fase 4, congelado) |
+| Export/backup/restore accesibles en Android (SAF) | Sync / multi-dispositivo (Fase 4) |
+| Impresión PDF nativa (Solicitudes) e icono de Fichio | Teleconsulta / cámara / métricas |
+| APK arm64 + QA en tablet real | Auto-updater (en mobile no existe; updates por APK/tienda) |
+| Docs internas del plan/estado | Play Store como requisito (puede ser sideload o tienda) |
 
-**Standalone vs sync**: sin Fase 4, el APK es una instalación independiente
-(igual que hoy una PC sin sync). Para que tenga valor real en una tablet
-del consultorio hay que poder **exportar y respaldar/restaurar** desde el
-dispositivo; si no se resuelve eso, el APK v1 solo sirve como demo/prueba
-y la release pública de mobile debería esperar a Fase 4.
+**Standalone vs sync (decisión cerrada)**: sin Fase 4, el APK es una
+instalación independiente (igual que hoy una PC sin sync), y los flujos de
+**exportar, respaldar y restaurar** vía SAF ya están implementados y
+validados en tablet real (y el respaldo `.zip` móvil también se restaura en
+desktop). Es útil como instalación única del consultorio; para compartir la
+misma HC con la PC hay que esperar la sync de Fase 4 o intercambiar por
+export/backup. La release pública estable de mobile queda para cuando se
+retome la Fase 4.
 
 ## 3. Pulido UI/UX para tablet
 
-Hallazgos concretos en el código actual:
+> **Diagnóstico inicial (Fase 0)**: los hallazgos de abajo se resolvieron en
+> la Fase 1 (§8). Se conservan como registro del relevamiento.
+
+Hallazgos concretos en el código de aquel momento:
 
 - **Táctil y tipografía**: varios controles usan `text-xs` y `px-3 py-1.5`
   (header, drawer, `Button` 40 px, `CloseButton`). En tablet apuntar a
@@ -83,16 +97,16 @@ Hallazgos concretos en el código actual:
   (landscape), 1280×800 y tablet 10–13"; claro/oscuro; teclado abierto;
   fuente del sistema grande; orientación cambiada en caliente.
 
-## 4. Flujos desktop-only que hay que resolver para Android
+## 4. Flujos desktop-only que había que resolver para Android
 
-| Flujo actual | Problema en Android | Propuesta |
+| Flujo actual | Problema en Android | Solución implementada (Fase 3) |
 |---|---|---|
-| Export `.md` escribe en `app_local_data_dir/exports` y `MedicoView` ofrece “Revelar en carpeta” (`revealItemInDir`) | `revealItemInDir` es desktop-only y el usuario no accede al directorio de la app | Mostrar **Compartir (sharesheet)** o **Guardar en Descargas/Archivos** (SAF) del `.md` generado; ocultar “Revelar en carpeta” en mobile |
-| Backup: `AdminBackupPanel` usa `dialog.open({ directory: true })` para destino y `revealItemInDir` | En Android el picker de carpeta devuelve `content://` que Rust no puede usar como path de filesystem | Crear el respaldo en el dir de la app y **exportar/compartir** (SAF); para restore, elegir el archivo/zip vía SAF y copiarlo al dir de la app antes de validar/restaurar |
-| Restore: elige carpeta con `dialog.open({ directory: true })` | Mismo problema de `content://` | Flujo SAF por archivo + confirmación; misma validación de manifest/firma |
-| Solicitudes: `printHtml` con iframe + `window.print()` | Impresión poco confiable en Android WebView | En mobile usar siempre `navigator.share`/sharesheet (o PDF vía share); desktop mantiene impresión |
-| `revealItemInDir` en general | Desktop-only | Helper `isMobile()`/target-aware con fallback share/SAF |
-| Botón atrás | Sin manejo → sale de la app | Listener Tauri de back: cerrar modal/drawer, cancelar formulario, navegar |
+| Export `.md` escribe en `app_local_data_dir/exports` y `MedicoView` ofrece “Revelar en carpeta” (`revealItemInDir`) | `revealItemInDir` es desktop-only y el usuario no accede al directorio de la app | En mobile se oculta “Revelar en carpeta” y aparece **“Guardar copia…”**: `dialog.save` + `save_export_copy` copia el `.md` ya generado a un destino SAF (`content://`) |
+| Backup: `AdminBackupPanel` usa `dialog.open({ directory: true })` para destino y `revealItemInDir` | En Android el picker de carpeta devuelve `content://` que Rust no puede usar como path de filesystem | En mobile **“Generar respaldo…”** crea un único `.zip` con `create_backup_archive` y lo guarda con `dialog.save` (SAF); desktop sigue con `respaldo-fecha/` |
+| Restore: elige carpeta con `dialog.open({ directory: true })` | Mismo problema de `content://` | En mobile **“Elegir archivo de respaldo (.zip)…”** (`dialog.open` + `validate_backup_archive`) extrae a staging con validación; desktop conserva carpeta y también restaura `.zip` |
+| Solicitudes: `printHtml` con iframe + `window.print()` | Impresión poco confiable en Android WebView | En mobile **“Imprimir / PDF”** llama `print_html` → `PrintPlugin.kt` (`WebView.createPrintDocumentAdapter` + `PrintManager`): diálogo nativo de Android con “Guardar como PDF” o impresora; desktop mantiene iframe. Fallback sharesheet si falla; `.md`/`.html` se guardan con `save_text_file` en `content://` |
+| `revealItemInDir` en general | Desktop-only | `isMobilePlatform()` (`utils/platform.ts`) con fallback share/SAF |
+| Botón atrás | Sin manejo → sale de la app | `utils/backButton.ts` (stack LIFO + listener nativo `onBackButtonPress` en Android): cierra modal/drawer, cancela formulario, navega |
 
 ## 5. Dictado en Android — decisión y consecuencias
 
@@ -117,7 +131,8 @@ Consecuencias técnicas (todas a favor):
 
 El proyecto Android ya está generado y versionado en
 `src-tauri/gen/android/`; el job `android` de `release.yml` compila un APK
-debug arm64 de Care (artifact `android-debug`). Lo que queda para release:
+debug arm64 de Care (artifact `android-debug`), validado en tablet real. El
+resto es **Fase 4 (congelada)**. Pasos técnicos originales/estado:
 
 Pasos técnicos:
 
@@ -137,8 +152,9 @@ Pasos técnicos:
      `STORE_PASSWORD`; la clave se guarda offline — perderla = no poder
      actualizar el APK), artifact `installers-android` y adjuntarlo al
      release en tags.
-3. **`checksums` job**: incluir `dist-android/*.apk` en `SHA256SUMS` cuando
-   el APK release se adjunte al release (hoy solo junta `installers-*`).
+3. **`checksums` job**: ya existe y genera `SHA256SUMS` para Linux + Windows
+   (adjunta en tags). Falta incluir `dist-android/*.apk` cuando el APK
+   release se adjunte al release (hoy solo junta `installers-*`).
 4. **Versiones**: el `versionName` sale de `tauri.conf.json` (fuente única);
    `versionCode` de Android debe incrementarse en cada release (revisar
    configuración generada o script de sync).
@@ -158,15 +174,16 @@ Pasos técnicos:
 - El roadmap (`docs/roadmap.md` §"Futuro: Mobile") dice mobile **después**
   de Fase 4 porque un dispositivo sin sync es una copia huérfana.
 - Con este APK:
-  - Datos en la tablet quedan **solo en la tablet** hasta implementar
-    export/backup/restore móvil o sync.
-  - Backup/restore vía SAF es el puente mínimo entre PC y tablet.
+  - Los datos en la tablet siguen siendo **locales de la tablet** (sin
+    sync); el puente mínimo entre PC y tablet es **export `.md` +
+    backup/restore `.zip` vía SAF**, ya implementado y validado (el
+    respaldo móvil `.zip` también se restaura en desktop).
   - Si el objetivo es "tablet como dispositivo único del consultorio", el
     APK standalone tiene sentido y es útil; si el objetivo es "misma HC en
-    PC y tablet", hay que esperar Fase 4 o declarar el APK como
-    experimental/standalone.
-- Dejar esta decisión explícita antes de publicar una release estable de
-  APK.
+    PC y tablet", hay que esperar Fase 4.
+  - Decisión: el APK debug standalone se validó como prueba/avance; la
+    **release pública estable de APK queda congelada hasta retomar Fase 4**
+    (firma, Vet, publicación y, eventualmente, sync).
 
 ### ¿Se podrá sincronizar en el futuro un APK standalone?
 
@@ -218,8 +235,7 @@ Pasos técnicos:
     `overflow-x-auto` para no comprimir columnas en tablet.
   - Tests: `backButton.test.ts` (LIFO, desregistro, listener Android),
     `Dialog.test.tsx` (cierre por atrás), `AdminUsersPanel.test.tsx`
-    (reset en Dialog). Pendiente: QA visual en tablet real y smoke de
-    teclado/rotación.
+    (reset en Dialog). Validado en tablet real (2026-12-31).
 - **Fase 2 — Bootstrap Android + APK debug (implementado 2026-12-31,
   ✅ validado en Actions y en tablet real el 2026-12-31)**:
   - Proyecto Android generado con `pnpm tauri android init` y versionado en
@@ -278,8 +294,7 @@ Pasos técnicos:
     (`content://`); `MedicoView` muestra “Guardar copia…” en mobile en vez
     de “Revelar en carpeta”.
   - `save_text_file` ahora escribe también `content://` (solicitudes
-    `.md`/`.html` funcionan con SAF); `printHtml` devuelve `false` en
-    mobile para caer al sharesheet; iframe de vista previa con `55dvh`.
+    `.md`/`.html` funcionan con SAF); iframe de vista previa con `55dvh`.
   - **Impresión PDF nativa en Android**: `PrintPlugin.kt` (proyecto
     Android) usa `WebView.createPrintDocumentAdapter` + `PrintManager`
     (diálogo del sistema: Guardar como PDF o impresora), expuesto por el
@@ -291,16 +306,16 @@ Pasos técnicos:
   - Tests: `zip_tests` en Rust (roundtrip + rechazo traversal/archivos
     desconocidos), `AdminBackupPanel.test.tsx` (mobile zip/save/open y
     desktop), `platform.test.ts`.
-- **Fase 4 — Release APK firmado (pendiente)**: keystore/secrets, build
-  release Care+Vet, artifact `installers-android`, `SHA256SUMS`, QA en
-  tablet real, notas de release y guía de instalación.
+- **Fase 4 — Release APK firmado (pendiente, frente congelado 2026-12-31)**:
+  keystore/secrets, build release Care+Vet, artifact `installers-android`,
+  `SHA256SUMS`, QA en tablet real, notas de release y guía de instalación.
 - **Fase 5 — Post-Fase 4 (sync) (futuro)**: sincronización multi-dispositivo
   y eventual distribución en tienda.
 
 ## 9. Riesgos
 
-- **Aislamiento de datos sin sync** → mitigación: backup/export/restore
-  móvil (Fase 3) o esperar Fase 4; dejar claro en notas.
+- **Aislamiento de datos sin sync** → mitigado con backup/export/restore
+  móvil vía SAF (Fase 3); el puente con la PC es manual hasta Fase 4.
 - **SAF / `content://`** → los pickers de Android no son paths de
   filesystem; hay que rediseñar backup/restore/export para copiar/compartir,
   no para usar rutas arbitrarias.
@@ -320,16 +335,19 @@ Pasos técnicos:
 
 ## 10. Criterios de aceptación — tablet v1
 
-- [ ] UI usable con dedo en 8–13" vertical y horizontal: botones ≥44 px,
+- [x] UI usable con dedo en 8–13" vertical y horizontal: botones ≥44 px,
       sin cortes con teclado abierto, sin zoom involuntario en inputs.
-- [ ] Botón atrás cierra modales/drawer o vuelve; no cierra la app desde
+      (Validado en tablet real, 2026-12-31.)
+- [x] Botón atrás cierra modales/drawer o vuelve; no cierra la app desde
       pantallas internas.
-- [ ] Login, pacientes, SOAP/entries, export y solicitudes funcionan
+- [x] Login, pacientes, SOAP/entries, export y solicitudes funcionan
       offline en tablet.
-- [ ] Export/backup/restore accesibles desde Android (share/SAF) y
-      verificados entre PC y tablet.
+- [x] Export/backup/restore accesibles desde Android (SAF) y verificados
+      entre PC y tablet (incluye restore de `.zip` móvil en desktop).
 - [ ] APK firmado de Care y Vet generado en `release.yml`, con
-      `SHA256SUMS` y smoke test en tablet real.
-- [ ] Dictado no aparece en UI Android ni requiere permisos de micrófono;
+      `SHA256SUMS` y smoke test en tablet real — **pendiente Fase 4
+      (frente congelado)**; el APK debug Care ya se validó.
+- [x] Dictado no aparece en UI Android ni requiere permisos de micrófono;
       en desktop sigue funcionando igual.
-- [ ] Documentación de instalación/limitaciones publicada.
+- [ ] Documentación de instalación/limitaciones publicada — pendiente de
+      la Fase 4; el plan/estado está en este documento.

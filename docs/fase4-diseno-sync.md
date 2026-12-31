@@ -1,8 +1,8 @@
 # Fase 4 — Diseño de Sincronización: Desktop + Servidor
 
-**Proyecto:** Simplex Health Core
-**Versión:** 1.1 — 2026-10-11 (correcciones de auditoría sobre v1.0 del 2026-10-03)
-**Estado:** Diseño aprobado (decisiones §1). v1.1 corrige hechos desactualizados respecto al código y agrega: regla anti-pérdida ante push fallido (§4.1), `enc_meta` pre-cifrado (§3.3/§6.2), `require_session` como prerequisito de atribución (§3.4/§4.5) y semántica de fallo parcial en el push (§6.2).
+**Proyecto:** Fichio Care / Fichio Vet
+**Versión:** 1.2 — 2026-12-31 (alineación con el esquema real: v003 auditoría encadenada y v004 metadata de `entities` ya aplicadas; M1 pasa a v005)
+**Estado:** Diseño aprobado (decisiones §1). v1.1 corrige hechos desactualizados respecto al código y agrega: regla anti-pérdida ante push fallido (§4.1), `enc_meta` pre-cifrado (§3.3/§6.2), `require_session` como prerequisito de atribución (§3.4/§4.5) y semántica de fallo parcial en el push (§6.2). v1.2 actualiza la numeración de migraciones y el estado real del Core (v004 ya aplicada; M1 pendiente).
 
 ---
 
@@ -47,15 +47,15 @@ Principios heredados que se mantienen:
 
 | Ítem de julio | Estado hoy | Acción |
 |---|---|---|
-| `notes` + `previous_note_id` + soft delete | **Obsoleto**: el esquema real es `entries` (id TEXT UUID, append-only, sin cadena de corrección) | Sin acción. Corrección con referencia (`previous_entry_id`) es una posible v003 futura; el sync no la necesita. |
+| `notes` + `previous_note_id` + soft delete | **Obsoleto**: el esquema real es `entries` (id TEXT UUID, append-only, sin cadena de corrección) | Sin acción. Corrección con referencia (`previous_entry_id`) es una posible migración futura; el sync no la necesita. |
 | 3.5.1 `.data_key` cifrado con password del admin | **Resuelto de otra forma**: `.data_key.master` (semilla) + `.data_key.{user}` (password) | Sin acción |
 | 3.5.2 `get_notes_by_entity` lineal | **Obsoleto** con entries inmutables | Sin acción |
 | 3.5.3 Alimentar `sync_queue` desde todos los comandos de escritura | **Pendiente**: la tabla existe pero ningún comando la escribe | **Pre-requisito M1** |
 | 3.5.4 Índices faltantes | `idx_entries_*` ya existen; `blind_index UNIQUE` ya indexa; `entity_id` de notes aplica a notes | Sin acción |
 | 3.5.5 Múltiples blind indexes (dni, teléfono…) | **Pendiente**, no bloquea v1 (la búsqueda server-side es post-v1) | Diferido |
 | 3.5.6 Zeroize de claves en RAM | **Resuelto**: estados y transitorios en `Zeroizing` (crate `zeroize`), args de comandos como `Zeroizing<String>` | Sin acción |
-| `entities.external_id` | **Ya se puebla**: `create_entity` asigna UUIDv4 (crate `uuid`); filas legacy pueden tener NULL | Backfill v003 solo para NULLs, con el crate `uuid` |
-| `entities.updated_at` / soft delete | No existen. **Además `update_entity` pisa `created_by_user_id`** con el editor (borra al autor original) — bug de atribución | `updated_at` en v003; **update_entity deja de tocar `created_by_user_id`**; soft delete solo si algún día hay delete |
+| `entities.external_id` | **Ya se puebla**: `create_entity` asigna UUIDv4 (crate `uuid`); filas legacy pueden tener NULL | Backfill v005 (M1) solo para NULLs, con el crate `uuid` |
+| `entities.updated_at` / soft delete | **✅ Resuelto (v004 + corrección 2026-10-11)**: `updated_at`/`updated_by_user_id` existen y `update_entity` ya no pisa `created_by_user_id` | Sin acción de esquema; soft delete solo si algún día hay delete |
 
 ---
 
@@ -84,22 +84,26 @@ Principios heredados que se mantienen:
 
 Solución:
 
-- `entities.external_id TEXT UNIQUE` (ya existe): **`create_entity` ya lo asigna con el crate `uuid`**; el v003 solo backfillea las filas legacy con NULL (mismo formato UUIDv4).
+- `entities.external_id TEXT UNIQUE` (ya existe): **`create_entity` ya lo asigna con el crate `uuid`**; la v005 (M1) solo backfillea las filas legacy con NULL (mismo formato UUIDv4).
 - El sync de entities usa `external_id` como clave externa; el `id` INTEGER sigue siendo local y privado.
 - El payload de sync de una entry lleva el `external_id` del paciente; al aplicar el pull se resuelve al `id` local (insert implícito del entity si aún no existe).
 - `entries.id` ya es TEXT UUID → sirve como clave externa directa.
 - `sync_queue.external_record_id` (columna existente) guarda el UUID de la fila empujada.
 
-### 3.3 Migración v003 (pre-requisito)
+### 3.3 Migración v005 (pre-requisito M1)
+
+> **Numeración real**: v003 = auditoría encadenada y v004 = metadata de
+> `entities` (`updated_at`/`updated_by_user_id`) **ya están aplicadas**
+> (`src-tauri/src/db/migrations/mod.rs`). `updated_at` usa UTC con `Z`
+> (`strftime('%Y-%m-%dT%H:%M:%SZ', ...)`). Por eso el pre-requisito de sync
+> pasa a ser **v005**.
 
 ```sql
 -- backfill de UUIDs solo para filas legacy sin external_id
 -- (en Rust, con el crate `uuid` — mismo formato que create_entity)
 UPDATE entities SET external_id = <uuid-v4> WHERE external_id IS NULL;
--- timestamp de modificación para LWW
-ALTER TABLE entities ADD COLUMN updated_at TEXT NOT NULL DEFAULT '';
-UPDATE entities SET updated_at = created_at WHERE updated_at = '';
-CREATE INDEX idx_entities_updated ON entities(updated_at);
+-- índice para LWW (updated_at ya existe desde v004)
+CREATE INDEX IF NOT EXISTS idx_entities_updated ON entities(updated_at);
 -- title/status pre-cifrados con DataKey al crear la entry: el push de
 -- entries no depende de la bóveda abierta (§6.2). Nullable: las entries
 -- legacy no tienen enc_meta (ver notas).
@@ -126,11 +130,11 @@ CREATE TABLE file_sync (
 
 Notas:
 
-- `entries.is_synced` queda **deprecado** (fuente única de verdad = `sync_queue`); no se elimina en v003 por prudencia.
+- `entries.is_synced` queda **deprecado** (fuente única de verdad = `sync_queue`); no se elimina en v005 por prudencia.
 - `enc_meta` nullable: las **entries legacy** no lo tienen; el push de esas filas cifra title/status en el momento (transicional — requiere bóveda abierta solo para ellas; las entries nuevas siempre lo traen pre-cifrado).
 - `sync_queue.local_record_id` es INTEGER y `entries.id` es TEXT UUID: para **entries la clave de la cola es `external_record_id`** (el UUID); no depender de `local_record_id` en ese caso.
 - `users.last_login_at` **no se sincroniza** (churn en cada login, sin valor cross-device): va fuera del envelope.
-- `update_entity` (hoy: `enc_data_blob`, `created_by_user_id`) pasa a tocar `updated_at = datetime('now')` y a encolar, **y deja de sobrescribir `created_by_user_id`** (el autor original se preserva; la edición no es autoría).
+- `update_entity` ya setea `updated_at` y `updated_by_user_id` desde la sesión (v004) y **preserva `created_by_user_id`** (el autor original no es autoría de la edición); en M1 suma el encolado en `sync_queue` dentro de la misma transacción.
 
 ### 3.4 Outbox: la cola se alimenta en la misma transacción
 
@@ -352,7 +356,7 @@ Timestamps de LWW: el campo `updated` de PocketBase (reloj del servidor) — no 
 
 - El `user_version` local es de cada equipo; **no se sincroniza**. Lo que sincroniza es el binario.
 - Regla: todos los equipos de un consultorio deben correr la **misma versión menor** de la app. El handshake de sync compara `app_version` contra `meta.min_app_version`: versión menor → sync bloqueado con *"Actualizá la app en este equipo"*.
-- Migraciones de esquema (v003, v004…) siguen el mecanismo existente (`MIGRATIONS` + guard de downgrade), por equipo, al abrir.
+- Migraciones de esquema de sync (v005…) siguen el mecanismo existente (`MIGRATIONS` + guard de downgrade), por equipo, al abrir.
 
 ### 7.5 Backups del servidor
 
@@ -381,7 +385,7 @@ Cobertura objetivo: las reglas de §4 y el orden de §6.4 tienen test de invaria
 | # | Hito | Contenido | Tamaño |
 |---|---|---|---|
 | M0 | Este documento | Aprobado | ✅ |
-| M1 | Pre-requisitos locales | v003 (`external_id` backfill legacy con crate `uuid`, `updated_at`, `enc_meta` en entries, `sync_state`/`sync_cursors`/`file_sync`), outbox en todos los comandos de escritura (con `enc_meta` pre-cifrado en `create_entry`), **`require_session` en entity_commands y create_entry — autor desde la sesión, nunca del frontend**, **`update_entity` deja de pisar `created_by_user_id`**, verificación de zeroize, CI verde sin servidor | M |
+| M1 | Pre-requisitos locales | v005 (`external_id` backfill legacy con crate `uuid`, índice `updated_at`, `enc_meta` en entries, `sync_state`/`sync_cursors`/`file_sync`; `updated_at`/`updated_by` ya en v004), outbox en todos los comandos de escritura (con `enc_meta` pre-cifrado en `create_entry`), **`require_session` en entity_commands y create_entry — autor desde la sesión, nunca del frontend**, **`update_entity` deja de pisar `created_by_user_id`**, verificación de zeroize, CI verde sin servidor | M |
 | M2 | Infra + identidad de dispositivo | Compose perfiles lan/vps, colecciones PB, pairing + tokens, panel admin "Dispositivos" | M |
 | M3 | Engine push/pull | Worker, reglas de conflicto, indicador de estado, tests unit + integración PB + 2 dispositivos | L |
 | M4 | Onboarding + vaults E2E | Flujo "Unirse al consultorio", sync de archivos (salt/vaults/wraps), re-login por rotación, invariante de firma cross-install | M |
@@ -410,7 +414,7 @@ Cobertura objetivo: las reglas de §4 y el orden de §6.4 tienen test de invaria
 
 ## 11. Checklist de entrega de la Fase 4
 
-- [ ] M1: v003 aplicada, outbox en todos los comandos, `external_id` siempre poblado
+- [ ] M1: v005 aplicada, outbox en todos los comandos, `external_id` siempre poblado
 - [x] Ningún command confía `user_id`/`author_id` del frontend: `require_session` en entity_commands y `create_entry`; `update_entity` preserva `created_by_user_id` (2026-10-11)
 - [ ] `create_entry` pre-cifra `enc_meta`; el push de entries funciona con bóveda cerrada
 - [ ] Push con error → pull omitido en el mismo ciclo (test de pérdida silenciosa §4.1.4)
@@ -430,4 +434,4 @@ Cobertura objetivo: las reglas de §4 y el orden de §6.4 tienen test de invaria
 
 ---
 
-*Diseño aprobado 2026-10-03: hosting híbrido, vaults sincronizados cifrados, cuentas sincronizadas, polling v1. Sustituye a la hoja de ruta de julio 2026 como referencia de la Fase 4. v1.1 (2026-10-11): correcciones de auditoría contra el código — external_id ya se puebla, update_entity pisaba created_by_user_id, regla anti-pérdida ante push fallido (§4.1.4), enc_meta pre-cifrado (§3.3/§6.2), require_session como prerequisito de atribución (§3.4/§4.5), semántica de fallo parcial del push (§6.2).*
+*Diseño aprobado 2026-10-03: hosting híbrido, vaults sincronizados cifrados, cuentas sincronizadas, polling v1. Sustituye a la hoja de ruta de julio 2026 como referencia de la Fase 4. v1.1 (2026-10-11): correcciones de auditoría contra el código — external_id ya se puebla, update_entity pisaba created_by_user_id, regla anti-pérdida ante push fallido (§4.1.4), enc_meta pre-cifrado (§3.3/§6.2), require_session como prerequisito de atribución (§3.4/§4.5), semántica de fallo parcial del push (§6.2). v1.2 (2026-12-31): v003 (auditoría encadenada) y v004 (metadata de entities) ya aplicadas; M1 pasa a v005 y se actualiza el estado de updated_at/created_by_user_id.*

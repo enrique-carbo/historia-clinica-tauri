@@ -42,7 +42,7 @@ contraseña de la instalación.
   **respaldo** es tu única copia.
 - ❌ **No tiene auto-actualización**: las versiones nuevas se descargan e
   instalan encima (los datos quedan — [§14](#14-buenas-prácticas-de-seguridad)).
-- ❌ **No exporta a PDF** (sí a Markdown firmado — [§9](#9-exportar-la-historia-clínica)).
+- ❌ **La historia clínica no se exporta a PDF** (sí a Markdown firmado — [§9](#9-exportar-la-historia-clínica)). Las **solicitudes de estudios** sí se pueden imprimir o guardar como PDF desde su vista previa (pestaña **Solicitudes**).
 - ❌ **No es un sistema de turnos ni facturación**: es historia clínica.
 - ⚠️ **Las entries no se editan ni se borran** — son inmutables y firmadas
   (integridad clínica). Para corregir un error, creás una entry nueva; la
@@ -58,7 +58,7 @@ contraseña de la instalación.
 
 1. Descargá el instalador desde la
    [página de la release](https://github.com/enrique-carbo/historia-clinica-tauri/releases)
-   (`Fichio.Care_0.4.0_x64-setup.exe` o `Fichio.Vet_0.4.0_x64-setup.exe`).
+   (`Fichio.Care_0.5.0_x64-setup.exe` o `Fichio.Vet_0.5.0_x64-setup.exe`).
 2. Doble clic → **Instalar**.
 3. ⚠️ **Windows va a advertir** ("Windows protegió tu computadora" o "App no
    reconocida"): el binario aún no tiene certificado comercial de firma.
@@ -77,12 +77,37 @@ También podés instalar Care y Vet en la misma PC: son coinstalables.
 | Cualquier distro | archivo `.AppImage` |
 
 - **.deb**: doble clic en el gestor de paquetes, o
-  `sudo apt install ./Fichio.Care_0.4.0_amd64.deb`
+  `sudo apt install ./Fichio.Care_0.5.0_amd64.deb`
 - **AppImage**: `chmod +x *.AppImage` y doble clic (no requiere instalación).
 - Si queja de dependencias en Debian/Ubuntu:
   `sudo apt install libwebkit2gtk-4.1-0`
 
-**Requisitos**: ~100 MB de disco; sin internet (salvo instalar/actualizar).
+**Requisitos**: ~130 MB de disco (incluye el modelo de dictado); sin internet
+(salvo instalar/actualizar). Los instaladores Linux de 0.5.0 se compilan en
+Ubuntu 24.04 (glibc 2.39): corren en Debian 13 / Ubuntu 24.04 / LMDE 7 o
+superiores.
+
+### Android (tablet, APK debug de prueba)
+
+Hay además un **APK Android debug de Fichio Care** (arm64, standalone) para
+probar en tablets. **No forma parte de la release pública todavía** y el
+frente está congelado; se obtiene del artifact `android-debug` del workflow
+*Release* en GitHub Actions o de quien te lo pase.
+
+- **Instalación (sideload)**: habilitá “Instalar apps desconocidas” para el
+  explorador de archivos y abrí el `.apk`. Actualizaciones manuales: instalá
+  el APK nuevo encima (los datos quedan).
+- **Sin sync**: la tablet es una instalación independiente. El puente con la
+  PC es **exportar `.md` con “Guardar copia…”** y **respaldar/restaurar en
+  `.zip`** (el `.zip` móvil también se restaura en desktop). Ver
+  [§9](#9-exportar-la-historia-clínica) y [§10.4](#104-respaldos).
+- **Dictado**: usa el dictado nativo del teclado de Android; el módulo de
+  dictado propio no está incluido.
+- **Solicitudes**: “Imprimir / PDF” abre el diálogo nativo de Android para
+  guardar como PDF o imprimir.
+- **Botón atrás** del sistema cierra menús/modales o vuelve; no cierra la
+  app desde pantallas internas.
+- **Fichio Vet en Android** todavía no está compilado (solo Care).
 
 <!-- CAPTURA: 02-instalacion — Icono de Fichio en el menú de aplicaciones de Windows o el gestor de paquetes -->
 
@@ -134,12 +159,12 @@ forma de recuperar los datos.
 **Arriba (header)**:
 
 - **Fichio Care / Fichio Vet** + tu rol.
-- **🌙 / ☀️**: tema oscuro / claro (se esconde en pantallas chicas).
 - **"Usuario: …"** y el botón **"🔒 Cerrar"** (cierra la bóveda: borra las
   claves de la memoria — siempre cerrá al terminar).
 - **"Bloqueo: 15 min"**: elegí a los cuántos minutos de inactividad se
   bloquea la bóveda (5–60). A los 60 s te avisa; si no respondés, cierra la
-  sesión y borra las llaves.
+  sesión y borra las llaves. (El selector se muestra en pantallas anchas; en
+  pantallas chicas/tablet queda oculto y se usa el valor guardado.)
 
 <!-- CAPTURA: 06-drawer — Menú lateral abierto mostrando los items del rol administrador -->
 
@@ -147,16 +172,20 @@ forma de recuperar los datos.
 
 | Rol | Menú |
 |---|---|
-| **Administrador** | Usuarios · Admisión de Pacientes · Auditoría · Frase Semilla · Respaldos |
+| **Administrador** | Usuarios · Admisión de Pacientes · Auditoría · Frase Semilla · Respaldos · Módulos |
 | **Asistente** | Admisión de Pacientes |
-| **Profesional** | Perfil · Paciente · Historia Clínica · Entries |
+| **Profesional** | Perfil · Paciente · Historia Clínica · Solicitudes* · Entries |
 | **Paciente** | Mi Perfil (solo cambio de contraseña — no ve datos clínicos) |
 
-Los profesionales trabajan en **4 pestañas**: **Perfil** 👨🏻‍⚕️ · **Paciente**
-👤 · **Historia Clínica** 📋 · **Entries** ⏱️.
+*Solicitudes aparece si el módulo está activo. En el menú lateral está el
+botón **🌙 / ☀️** para cambiar tema oscuro / claro.
+
+Los profesionales trabajan en **4 pestañas** (o **5** con el módulo de
+Solicitudes activo): **Perfil** 👨🏻‍⚕️ · **Paciente** 👤 · **Historia
+Clínica** 📋 · **Solicitudes** 🧪 · **Entries** ⏱️.
 
 Al pie del menú lateral (y también en la pantalla de login) figura la
-**versión instalada**, ej. `Fichio Care v0.4.0`. Si hacés clic se abre
+**versión instalada**, ej. `Fichio Care v0.5.0`. Si hacés clic se abre
 **Acerca de**: versión, licencia y el link a las descargas.
 
 ---
@@ -268,6 +297,25 @@ Se crean desde la pestaña **Entries** (con un paciente seleccionado).
 5. Para volver a la lista: **"Ver Timeline"** (el formulario se cierra con
    el mismo botón que lo abrió).
 
+### Dictado por voz (solo notas SOAP, desktop)
+
+Si un administrador activó **Admin → Módulos → “Dictado por voz (SOAP)”** y
+estás cargando una **Nota SOAP**, cada campo **S / O / A / P** muestra un
+botón de micrófono:
+
+1. Clic en el micrófono del campo → hablás en español; ves el texto parcial
+   en vivo ("Preparando dictado…", "Escuchando…", "Transcribiendo…").
+2. Clic en **detener** (cuadrado) → el texto final se inserta en el campo
+   (en la posición del cursor o reemplazando la selección). La **✕** cancela
+   el dictado sin insertar.
+3. Revisá/corregí el borrador antes de **“Crear Entry”**: el dictado nunca
+   firma ni envía la entry solo.
+
+El audio se procesa **on-device** (tinyasr) y vive solo en memoria; nunca
+sale del equipo ni se guarda en disco. El texto se descarta si cambiás de
+paciente/categoría, cerrás el formulario o la bóveda se bloquea. En Android
+**no** está el módulo: usá el micrófono del teclado nativo.
+
 ### Leer y filtrar
 
 <!-- CAPTURA: 11-timeline — Timeline con filtros de categoría, búsqueda y una entry desplegada -->
@@ -309,6 +357,27 @@ Pestaña **Historia Clínica** — vista unificada del paciente seleccionado.
 - **"Historial — Notas SOAP"**: las evoluciones SOAP en orden cronológico
   inverso. Si está vacío: *"Se crean desde la pestaña Entries"*.
 
+### Solicitudes de estudios (pestaña Solicitudes)
+
+Módulo opcional activado por el administrador (**Admin → Módulos → “Solicitud
+de estudios complementarios”**). Con un paciente seleccionado:
+
+1. Pestaña **Solicitudes** → **“Mis templates”** para crear/editar tus
+   plantillas (nombre + lista de estudios, p. ej. “Laboratorio general”).
+2. **“Nueva”** → elegí un template (tildá los estudios) o cargá título y
+   estudios a mano → completá **Diagnóstico / indicación** y **Notas** →
+   **“Emitir solicitud”**.
+3. En la lista, **“Ver / Imprimir”** abre la vista previa con:
+   **“Imprimir / PDF”** (diálogo del sistema: guardar como PDF o impresora;
+   en Android es el diálogo nativo de impresión), **“Descargar .md”**,
+   **“Descargar .html”** y **“Compartir”** si el sistema lo soporta.
+4. No hay reimpresión ni edición: si necesitás otro documento, emití una
+   solicitud nueva.
+
+La solicitud es autocontenida (guarda los ítems tildados + diagnóstico +
+notas cifrados en la DB propia del módulo); el resultado del estudio lo
+cargás como una entry normal en el Core.
+
 ---
 
 ## 9. Exportar la historia clínica
@@ -320,16 +389,20 @@ Para entregar, archivar o pedir una segunda opinión.
 1. Seleccioná el paciente → pestaña **Entries**.
 2. **"Exportar .md"**.
 3. Aparece un banner: `Exportado: {archivo} (N entries) ✓ firmado · sha256 …`
-4. **"Revelar en carpeta"** abre la carpeta con el archivo.
+4. En **desktop**, **"Revelar en carpeta"** abre la carpeta con el archivo.
+   En **Android**, **"Guardar copia…"** abre el selector de archivos (SAF)
+   para guardar el `.md` en Descargas/Drive/etc. — queda “copia guardada ✓”.
 
 El archivo Markdown incluye: filiación, perfil profesional, resumen por
 categoría, todas las entries con su estado de firma, un **SHA-256** al pie y
 una **firma digital Ed25519** del documento completo — cualquiera puede
 verificar que no fue alterado.
 
-> 📁 Los export se guardan en la carpeta de datos de la app, en una subcarpeta
-> `exports/` con nombre y fecha. **El archivo contiene datos clínicos en
-> claro** (para ser leído): tratalo como un papel de la historia clínica.
+> 📁 Los export se generan en la carpeta de datos de la app, en una subcarpeta
+> `exports/` con nombre y fecha; en Android usá “Guardar copia…” para
+> sacarlos de ahí a una ubicación accesible. **El archivo contiene datos
+> clínicos en claro** (para ser leído): tratalo como un papel de la historia
+> clínica.
 
 ---
 
@@ -390,17 +463,21 @@ Para cambiar la frase vieja por una nueva:
 
 <!-- CAPTURA: 16-respaldo — Panel de Respaldos con el resumen del manifest y los botones -->
 
-**Generar respaldo**: **"Generar respaldo…"** → elegí una carpeta (disco
-externo o nube) → se crea `respaldo-fecha` con la base, vaults y claves, más
-un `manifest.json` con huella SHA-256 de cada archivo. Queda en la carpeta
-que elegiste — **guardalo junto a tu frase semilla**.
+**Generar respaldo**: **"Generar respaldo…"** → en desktop elegí una carpeta
+(disco externo o nube) y se crea `respaldo-fecha` con la base, vaults y
+claves, más un `manifest.json` con huella SHA-256 de cada archivo. En
+**Android** se crea un único archivo **`.zip`** con el mismo contenido y se
+guarda donde elijas con el selector del sistema (SAF: Descargas/Drive…).
+Guardalo junto a tu frase semilla.
 
-**Restaurar respaldo**: **"Elegir carpeta de respaldo…"** → resumen (fecha,
-versión, `integridad ✓ · firma ✓`) → **"Restaurar y cerrar sesión"**. La app
-también verifica el **sello de auditoría** del respaldo: si la cadena de
-eventos no coincide con el manifest firmado, bloquea la restauración. La app
-cierra la sesión y te deja en la pantalla de entrada: entrá con una
-**contraseña del respaldo** (o la frase semilla).
+**Restaurar respaldo**: en desktop podés **"Elegir carpeta de respaldo…"**
+o **"Elegir archivo .zip…"**; en Android **"Elegir archivo de respaldo
+(.zip)…"** (el `.zip` móvil también se restaura en desktop). Se muestra el
+resumen (fecha, versión, `integridad ✓ · firma ✓`) → **"Restaurar y cerrar
+sesión"**. La app también verifica el **sello de auditoría** del respaldo:
+si la cadena de eventos no coincide con el manifest firmado, bloquea la
+restauración. La app cierra la sesión y te deja en la pantalla de entrada:
+entrá con una **contraseña del respaldo** (o la frase semilla).
 
 **Recordatorio**: el panel muestra la fecha del **último respaldo** (y
 cuántos hay registrados en este equipo). Si pasaron **7 días** o nunca se
@@ -410,6 +487,20 @@ un respaldo nuevo.
 
 > ⚠️ Restaurar **reemplaza todos los datos actuales** por los del respaldo.
 > Usalo para recuperarte de un problema, no para "deshacer" cambios.
+
+### 10.5 Módulos
+
+**"Módulos"** — solo administrador. Lista los módulos incluidos en este
+binario con su estado (**Activo / Inactivo**), versión, ID y roles
+habilitados.
+
+- **“Solicitud de estudios complementarios”**: habilita la pestaña
+  **Solicitudes** para los profesionales ([§8](#8-historia-clínica-la-ficha-del-paciente)).
+- **“Dictado por voz (SOAP)”**: habilita el micrófono en los campos SOAP de
+  `EntryForm` ([§7](#7-entries-el-registro-clínico)). Solo está en
+  desktop; en Android no aparece.
+- **Activar / Desactivar** oculta o muestra el módulo sin borrar su base de
+  datos. El binario **Free** no incluye módulos.
 
 ---
 
@@ -473,8 +564,9 @@ Fichio Vet es el **mismo producto** con:
 
 - La búsqueda de documentos en Vet usa el label del perfil:
   **"N° Registro / Microchip exacto..."**.
-- Todo lo demás — entries, SOAP, alergias, medicación, export, respaldos,
-  auditoría, roles — es **idéntico**.
+- Todo lo demás — entries, SOAP, dictado por voz, solicitudes, export,
+  respaldos, auditoría, roles y módulos — es **idéntico**. El APK Android
+  debug actual es **solo Fichio Care**; Vet en Android queda pendiente.
 
 ---
 
@@ -501,6 +593,9 @@ Fichio Vet es el **mismo producto** con:
 9. **Intentos fallidos de login**: después de 5 intentos seguidos, la app
    pide esperar unos segundos (y el tiempo crece si insistís). Es normal:
    esperá y volvé a intentar con la contraseña correcta.
+10. **Dictado por voz (desktop)**: el audio se procesa en tu equipo y nunca
+    se guarda ni sale a la red; el texto queda como borrador editable y solo
+    se firma si creás la entry.
 
 ---
 
@@ -514,10 +609,12 @@ Fichio Vet es el **mismo producto** con:
 | **Firma digital** | Sello criptográfico que demuestra quién creó la entry y que no fue alterada. Se muestra como *Verificada* / *Sin verificar*. |
 | **Frase semilla** | Las 6 palabras en papel que permiten recuperar el acceso si se pierden todas las contraseñas. |
 | **Blind index** | Índice que permite buscar por el documento **exacto** (DNI / Microchip) sin que esté guardado en claro. |
-| **Respaldo** | Copia cifrada de la base + claves con manifiesto de integridad (SHA-256). |
+| **Respaldo** | Copia cifrada de la base + claves con manifiesto de integridad (SHA-256): carpeta en desktop, `.zip` en Android. |
 | **Admisión** | Pantalla de alta / edición / selección de pacientes. |
+| **Módulo** | Funcionalidad opcional activable por instalación (Solicitudes, Dictado por voz); se apaga sin borrar sus datos. |
+| **Solicitud** | Pedido de estudios complementarios autocontenido del paciente, con checklist + diagnóstico + notas; se imprime o guarda como PDF. |
 
 ---
 
-*Guía de Fichio v0.4.0 — beta. Si encontrás una discrepancia entre esta
+*Guía de Fichio v0.5.0 — beta. Si encontrás una discrepancia entre esta
 guía y la app, reportala: la app manda, esta guía se corrige.*

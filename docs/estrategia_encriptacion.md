@@ -1,4 +1,4 @@
-# 🔐 Estrategia de Cifrado y Privacidad — Simplex Health Core
+# 🔐 Estrategia de Cifrado y Privacidad — Fichio Care / Fichio Vet
 
 Este documento detalla la arquitectura de seguridad, los algoritmos criptográficos y el flujo de datos del Core. El sistema está diseñado bajo el principio de **Zero-Knowledge Parcial (Conocimiento Cero)** y **Local-First**, garantizando que los datos de salud e identificación de los pacientes nunca sean expuestos en texto plano fuera del dispositivo local del profesional autorizado.
 
@@ -264,7 +264,7 @@ Cuando se implemente el puente de sincronización, el servidor remoto actuará c
 
 El mecanismo de respaldo no introduce claves nuevas: copia los archivos que **ya están cifrados** y les agrega una huella de integridad.
 
-### Contenido de un respaldo (`respaldo-{timestamp}/`)
+### Contenido de un respaldo (`respaldo-{timestamp}/` en desktop; mismo contenido en `.zip` en Android)
 
 | Archivo | Rol en la recuperación |
 | :--- | :--- |
@@ -273,6 +273,16 @@ El mecanismo de respaldo no introduce claves nuevas: copia los archivos que **ya
 | `.data_key.{user}` | Recuperación con la **contraseña** del usuario (fast path; roles staff — el paciente no tiene wrap) |
 | `vault_*.{bin,salt}` | Llaves de firma por usuario (si faltan, se regeneran al hacer login sin perder verificabilidad histórica) |
 | `manifest.json` | `schema_version` + **SHA-256 por archivo** + **`audit_head_hash`** (head de la cadena de auditoría) + **firma Ed25519** del admin que lo creó (integridad y autenticidad al restaurar) |
+
+En Android el respaldo es un **único `.zip`** guardado/elegido con SAF
+(`dialog.save`/`dialog.open` → `content://` vía `tauri-plugin-fs`):
+`create_backup_archive` empaqueta la carpeta de respaldo y
+`validate_backup_archive` la extrae a `restore_staging` con validación de
+nombres/entradas (rechaza traversal, subdirectorios y archivos
+desconocidos) antes de llamar al mismo `validate_backup`/`restore_backup`.
+La validación criptográfica y de cadena es idéntica; el `.zip` móvil también
+se restaura en desktop. La impresión HTML nativa de Android usa un WebView
+efímero en memoria (no escribe el HTML a disco).
 
 ### Reglas
 

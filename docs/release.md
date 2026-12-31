@@ -15,7 +15,8 @@ el checklist.
    - `patch`: arreglos; idealmente sin migraciones.
 2. **Verificación completa** (AGENTS.md §Verificación):
    ```bash
-   cd src-tauri && cargo test && FICHIO_PROFILE=vet cargo test && cargo clippy --all-targets
+   cd src-tauri && cargo test && FICHIO_PROFILE=vet cargo test \
+     && cargo test --no-default-features && cargo clippy --all-targets -- -D warnings
    cd .. && npx tsc --noEmit && pnpm test && pnpm version:check
    pnpm build && pnpm build:vet:frontend
    ```
@@ -43,15 +44,20 @@ el checklist.
      `resources/THIRD_PARTY_NOTICES.md`. El directorio tiene un `.gitkeep`
      versionado para que el build compile sin modelos en dev/CI.
    - **Artifacts**: `installers-linux` (`.deb` + `.AppImage`) e
-     `installers-windows` (`.exe`). En tags, si el release ya existe, el
-     workflow los adjunta solo (`gh release upload --clobber`); si no
-     existe, crear el release en la web y volver a correr el workflow (o
-     subir los archivos desde los artifacts).
-   - **Android (Fase 2, `docs/mobile-tablet.md`)**: el job `android`
+     `installers-windows` (`.exe`). Un job `checksums` (`needs: [linux,
+     windows]`) genera `SHA256SUMS` de los instaladores desktop y lo sube
+     como artifact `checksums` + lo adjunta al release en tags
+     (`gh release upload --clobber`). Si el release no existe todavía, crear
+     el release en la web y volver a correr el workflow (o subir los
+     archivos desde los artifacts).
+   - **Android (Fases 2–3, `docs/mobile-tablet.md`)**: el job `android`
      compila un APK **debug** arm64 de Fichio Care (package
      `ar.com.fichio.care`, sin dictado/módulo y sin `pnpm fetch:dictado`)
      y lo sube como artifact `android-debug`. No se adjunta al release ni
-     entra en `SHA256SUMS`: la firma release y Vet quedan para Fase 4.
+     entra en `SHA256SUMS`: la firma release, Vet y la publicación quedan
+     para Fase 4, **congelada por decisión 2026-12-31**. El APK debug con
+     icono de Fichio, backup/restore `.zip`, export `.md` e impresión PDF
+     nativa ya se validó en tablet real.
    - ⚠️ **Piso de glibc = versión del runner Linux**: `ubuntu-24.04`
      (glibc 2.39), así que los assets Linux corren en **Debian 13 /
      Ubuntu 24.04 / LMDE 7 o superiores** (y derivados recientes: Fedora,
@@ -100,6 +106,10 @@ el checklist.
      Auditoría registra `entity_updated` con nombres de campos. Editar el
      DNI a uno existente debe mostrar el error de duplicado y no pisar la
      ficha.
+   - **Android (cuando se retome Fase 4)**: instalar el APK en tablet real y
+     probar login, pacientes, SOAP, export con “Guardar copia…”, backup y
+     restore `.zip` vía SAF, Solicitudes → Imprimir / PDF (diálogo nativo)
+     y que el icono sea el de Fichio.
 6. **Restore cruzado** (lo único destructivo y lo único que ningún test
    automático cubre de punta a punta): con el build **nuevo** instalado,
    restaurar un respaldo generado por la **release anterior**

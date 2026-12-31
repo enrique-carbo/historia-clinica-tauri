@@ -76,6 +76,12 @@ las medidas técnicas (cifrado, control de acceso), pero **no puede garantizar**
 que el profesional custodie la semilla, mantenga el backup actualizado, o no
 pierda la contraseña. Eso es responsabilidad de la instalación.
 
+**Dictado por voz (módulo desktop, `module-dictado`)**: el audio se procesa
+on-device (tinyasr) y vive solo en RAM: no se persiste ni se envía por red.
+El texto resultante es un borrador editable que solo se convierte en entry
+firmada si el profesional la crea; en Android no se incluye (se usa el
+dictado nativo del teclado).
+
 ### 2.3 Ley 25.506 — Firma Digital
 
 **Qué regula**: El uso de firma digital y firma electrónica, y su eficacia

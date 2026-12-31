@@ -133,13 +133,16 @@ renderizar.
 - Actor, rol y `entity_id` salen de `require_session()`; el `entity_id` del
   payload es referencia blanda y `ctx.entity_exists` aplica el scoping.
 - Render del documento en Rust puro (sin I/O), como `export/render.rs`. El
-  guardado/share respeta mobile: `navigator.share` como fallback del diálogo
-  de impresión.
+  guardado/share respeta mobile: en Android el diálogo de impresión nativo
+  (`PrintPlugin.kt` + `print_html`) permite Guardar como PDF o impresora;
+  `navigator.share` queda como fallback, y `.md`/`.html` se guardan con
+  `save_text_file` (SAF/`content://`).
 
 ## 6. Pendientes (no bloquean v1)
 
 - **PDF nativo** (opcional): hoy se usa el diálogo de impresión del sistema
-  («Guardar como PDF»); una librería PDF embebida queda como mejora.
+  en desktop y `PrintManager` + `WebView.createPrintDocumentAdapter` en
+  Android («Guardar como PDF»); una librería PDF embebida queda como mejora.
 - **Firma del documento** (Ed25519): la auditoría de emisión ya está cubierta
   por el `fingerprint` HMAC; falta decidir si el PDF/HTML se firma.
 - **Sync de fase 4**: outbox propia prevista desde el primer `migrate()` (§13).

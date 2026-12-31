@@ -17,7 +17,7 @@
 | `entities` | Entidades genéricas (filiación de pacientes), con `updated_at`/`updated_by_user_id` para trazabilidad | PK `id INTEGER` |
 | `entries` | Entries clínicas inmutables (append-only) — único sistema clínico | FK → `entities(id)`, FK → `users(id)` |
 | `entity_keys` | Claves de datos por entidad-usuario (telemedicina) | FK → `entities(id)` |
-| `sync_queue` | Cola FIFO de sincronización | Reemplaza `is_synced` |
+| `sync_queue` | Cola FIFO de sincronización (tabla creada en v001; todavía sin escritores — se alimenta en Fase 4 M1) | Reemplaza `is_synced` |
 
 > **Nota**: Las tablas legacy `medical_history` y `notes` fueron eliminadas del esquema. Todo el dato clínico vive en `entries` (categorías `SOAP_NOTE`, `CONDITION`, `ALLERGY`, `MEDICATION`). En dev, borrá `historia_clinica.db` para limpiar tablas obsoletas.
 

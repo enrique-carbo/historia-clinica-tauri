@@ -95,6 +95,9 @@
 - [x] 91 tests pasando
 
 ### 🟧 Fase 4: Infraestructura y Sincronización Híbrida (Próximo paso)
+- [ ] **M1 — pre-requisitos locales** (`docs/fase4-diseno-sync.md` §9):
+      migración **v005** (v003 = auditoría encadenada y v004 = metadata de
+      `entities` ya aplicadas), outbox en escrituras, `enc_meta` pre-cifrado
 - [ ] Despliegue de VPS con Dokploy y PocketBase
 - [ ] Sync Engine (`tokio`): background worker polling `sync_queue`
 - [ ] Sincronización de `.data_key.master` entre dispositivos
@@ -121,7 +124,8 @@ CoreApi → solicitudes → teleconsulta → sync.
       `module-solicitudes` (build-time). Diseño en
       `docs/MODULES/module-solicitudes-v1.md`
 - [x] **5a — Solicitudes (UI/impresión)**: `SolicitudesPanel` con templates,
-      alta, vista previa, imprimir/guardar PDF (diálogo del sistema) y
+      alta, vista previa, imprimir/guardar PDF (diálogo del sistema en
+      desktop; `PrintPlugin.kt` + `print_html` nativo en Android) y
       descarga `.md`/`.html`; `navigator.share` como fallback mobile
 - [ ] **5b — Teleconsulta asíncrona**
   - [x] Diseño v5: `docs/MODULES/plugin-teleconsulta-v1.md` — chat + pago QR/transferencia (confirmación manual); la SOAP la escribe el profesional en el Core; paciente = usuario `role: 'paciente'` con DataKey ausente estructuralmente; DB propia del módulo (`docs/module-contract.md`)
@@ -129,10 +133,11 @@ CoreApi → solicitudes → teleconsulta → sync.
   - [ ] Hitos P1–P5 del diseño (P4 — sync — depende de fase 4, M1–M3)
 - [x] **5c — Dictado por voz en notas SOAP**:
       `docs/MODULES/module-dictado-v1.md` — tinyasr on-device solo en
-      español, módulo opcional build-time, captura/inferencia en Rust,
-      borrador editable en S/O/A/P (nunca auto-firma), modelo ~31 MiB
-      bundleado; validación clínica/micrófono integrada en Fase 1 (sin
-      spike separado; demo web ya probada)
+      español, módulo opcional build-time solo desktop (excluido por `cfg`
+      en Android), captura/inferencia en Rust, borrador editable en S/O/A/P
+      (nunca auto-firma), modelo ~32 MiB bundleado; validación
+      clínica/micrófono integrada en Fase 1 (sin spike separado; demo web ya
+      probada)
   - [x] Fase 1 — Backend: feature `module-dictado` (default on; Free sin
         módulo), `DictadoModule` en `PluginHost` (gate activación/rol vía
         `ensure_available`), modelo cacheado + captura `cpal` + resampler
@@ -174,18 +179,23 @@ haya un mercado/idioma concreto. Diseño completo: `docs/i18n.md`.
 - [ ] Fase 4: guía por idioma solo si hay mercado; texto legal con
       revisión humana, nunca automático
 
-### 📱 Futuro: Mobile (tras Fase 4)
+### 📱 Futuro: Mobile (APK tablet debug validado; release tras Fase 4)
 
 Decisión (2026-10-17): el producto debe poder correr en mobile **después
-de la sync** — un celular sin sync es una copla huérfana de la historia
+de la sync** — un celular sin sync es una copia huérfana de la historia
 clínica, y el 90% del valor de mobile es justamente multi-dispositivo.
 
-**Plan APK para tablets Android (2026-12-31)**: ver
-[`docs/mobile-tablet.md`](./mobile-tablet.md). Decisión: el módulo de
-dictado **no va en Android** (se usa el teclado nativo); el APK se compila
-sin `module-dictado`, sin modelo ni permiso de micrófono. Pendiente
-resolver pulido UI tablet + flujos SAF/export/backup y decidir si la
-primera release APK es standalone o espera sync.
+**APK para tablets Android (2026-12-31)**: ver
+[`docs/mobile-tablet.md`](./mobile-tablet.md). **Fases 0–3 implementadas y
+validadas en tablet real**: pulido UI tablet + back button, proyecto Android
+versionado (`src-tauri/gen/android`), job `android` en `release.yml` (APK
+debug arm64 de Care, artifact `android-debug`), backup/restore `.zip` y
+export `.md` vía SAF, impresión PDF nativa e icono de Fichio. Decisión: el
+módulo de dictado **no va en Android** (se usa el teclado nativo); el APK se
+compila sin `module-dictado`, sin modelo ni permiso de micrófono. El APK v1
+es **standalone** (hasta sync); el **frente Android quedó congelado** por
+decisión 2026-12-31: pendientes Fase 4 (APK release firmado, Fichio Vet y
+publicación).
 
 - **Un core, N targets**: el mismo Rust compila a desktop y a
   Android/iOS (Tauri 2); mobile = proyectos `mobile/` + adaptación fina
@@ -194,7 +204,10 @@ primera release APK es standalone o espera sync.
 - **Deuda conocida de plugins**: `dialog` funciona en mobile (pickers
   nativos) y `opener.openUrl` también; `revealItemInDir` es
   **desktop-only** → fallback sharesheet/nativo. Respaldos mobile =
-  "guardar en Archivos" (SAF), no elegir carpetas de escritorio.
+  archivo `.zip` guardado/elegido con SAF (`tauri-plugin-fs` abre
+  `content://`), no elegir carpetas de escritorio; el export `.md` usa
+  “Guardar copia…” (`save_export_copy`). Solicitudes imprimen con
+  `PrintPlugin.kt` (`PrintManager` + `WebView.createPrintDocumentAdapter`).
 - **Updates en mobile vía tiendas** (Play Store / App Store) — los SO
   prohíben el auto-update fuera de la tienda; `tauri-plugin-updater` es
   solo desktop. El patrón unificado es "notificar + abrir enlace"

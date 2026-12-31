@@ -1,6 +1,6 @@
 # Documentación Maestra de Referencia: Ecosistema Rust, Tauri v2 y Criptografía Médica
 
-Este archivo concentra todos los enlaces oficiales, manuales y guías de arquitectura necesarios para el desarrollo de **Simplex Health Core**. 
+Este archivo concentra todos los enlaces oficiales, manuales y guías de arquitectura necesarios para el desarrollo de **Fichio Care / Fichio Vet** (antes Simplex Health Core).
 Actúa como el índice central de conocimiento para consultas de sintaxis, buenas prácticas, configuración del entorno y seguridad criptográfica.
 
 ---
@@ -24,7 +24,7 @@ Enlaces esenciales para entender la arquitectura base, la configuración de vent
 
 ## 🔌 SECTION 2: Arquitectura Zero-Knowledge y Dependencias de Rust
 
-Simplex Health Core NO delega la seguridad a plugins de Tauri. Utiliza crates de Rust puro para garantizar un control estricto sobre la memoria (patrón `with_conn`) y el cifrado en RAM. Solo se usan plugins de Tauri para capacidades no críticas del SO.
+Fichio NO delega la seguridad a plugins de Tauri. Utiliza crates de Rust puro para garantizar un control estricto sobre la memoria (patrón `with_conn`) y el cifrado en RAM. Solo se usan plugins de Tauri para capacidades no críticas del SO (`opener`, `dialog`, `fs` para SAF/`content://` en Android, y un plugin nativo propio de impresión Android).
 
 * **`rusqlite` (SQLite embebido):** https://github.com/rusqlite/rusqlite
   * *Uso:* Motor de base de datos local offline. Se usa directamente (no el plugin Tauri-SQL) para mantener la conexión envuelta en un `Mutex` y aplicar el patrón de diseño `with_conn` que evita congelar la UI.
@@ -33,9 +33,11 @@ Simplex Health Core NO delega la seguridad a plugins de Tauri. Utiliza crates de
 * **`argon2` (Hashing y KDF):** https://docs.rs/argon2/latest/argon2/
   * *Uso:* Derivación de claves (Argon2id) a partir de la contraseña del médico para generar la clave maestra del Vault, y verificación de hashes de autenticación.
 * **Tauri Plugin Dialog:** https://github.com/tauri-apps/plugins-workspace/tree/v2/plugins/dialog
-  * *Uso:* Apertura de ventanas nativas exclusivamente para confirmar acciones críticas (ej. eliminación de pacientes) o guardar archivos de exportación clínica (JSON/FHIR).
-* **Tauri Plugin Notification:** https://github.com/tauri-apps/plugins-workspace/tree/v2/plugins/notification
-  * *Uso:* Disparar alertas nativas del sistema operativo para recordatorios de telemedicina o alertas de métricas clínicas fuera de rango.
+  * *Uso:* Elegir carpeta/archivo de respaldo (y guardar/o abrir `.zip` móvil en Android) y confirmar acciones destructivas (restore).
+* **Tauri Plugin FS:** https://github.com/tauri-apps/plugins-workspace/tree/v2/plugins/fs
+  * *Uso:* Acceso Rust a URIs `content://` de Android (SAF) para leer/escribir respaldos, exports y descargas de solicitudes.
+* **Tauri Plugin Opener:** https://github.com/tauri-apps/plugins-workspace/tree/v2/plugins/opener
+  * *Uso:* “Revelar en carpeta” en desktop; `openUrl` para enlaces (funciona en mobile).
 
 ---
 
@@ -78,7 +80,7 @@ Documentación del ecosistema web que correrá dentro de la WebView de Tauri par
 * **React + TypeScript Docs:** https://react.dev/learn
   * *Uso:* Gestión de estado de formularios clínicos (SoapForm, MetricQuickForm) y tipado estricto de los `props` que reciben los componentes visuales desde los comandos de Tauri.
 * **Zustand (Gestor de Estado):** https://github.com/pmndrs/zustand
-  * *Uso:* Gestión de estado global ultraligera y sin boilerplate. En Simplex Health se usa para mantener el estado de las sesiones de usuario (ej. isVaultUnlocked, activePatientId) y cachear respuestas asíncronas de los comandos de Tauri, evitando re-renders innecesarios en la UI médica.
+  * *Uso:* Gestión de estado global ultraligera y sin boilerplate. En Fichio se usa para mantener el estado de las sesiones de usuario (ej. isVaultUnlocked, activePatientId) y cachear respuestas asíncronas de los comandos de Tauri, evitando re-renders innecesarios en la UI médica.
 
 ---
 

@@ -27,6 +27,12 @@ pnpm version:check            # tauri.conf.json = package.json = Cargo.toml
   tinyasr (~32 MiB) no se commitean: `pnpm fetch:dictado` los descarga y
   verifica SHA-256 en `src-tauri/resources/dictado/` (fallback de debug;
   override: `FICHIO_DICTADO_MODEL_DIR`).
+- **Android**: no hay SDK/NDK local; el job `android` de
+  `.github/workflows/release.yml` compila el APK debug (`FICHIO_PROFILE=med`,
+  arm64) como artifact `android-debug`. El **frente Android está congelado**
+  por decisión 2026-12-31 (`docs/mobile-tablet.md`): no agregar features ni
+  plugins nativos sin decisión explícita; lo pendiente es release firmado,
+  Vet y sync (Fase 4).
 
 - Los 3 `too_many_arguments` de `unlock_vault`, `seed_recovery` y
   `create_entry` (los `State<...>` los inyecta Tauri) llevan
@@ -36,8 +42,8 @@ pnpm version:check            # tauri.conf.json = package.json = Cargo.toml
   archivos que no tocaste y arruina el diff.
 - Gestor de paquetes: pnpm. Backend: `cargo` desde `src-tauri/`.
   Scripts npm: `dev/build/preview/tauri` + perfiles (`build:med`,
-  `build:vet`, `dev:vet`, `dev:vet:frontend`, `build:vet:frontend`) y
-  `test/test:watch` (vitest). Versión: fuente única en
+  `build:vet`, `dev:vet`, `dev:vet:frontend`, `build:vet:frontend`),
+  `test/test:watch` (vitest) y `fetch:dictado`. Versión: fuente única en
   `tauri.conf.json` → `pnpm version:sync` (check: `version:check`).
   **Vitest 5 requiere Node >= 22.12** (el default del repo es nvm v22;
   la CI usa node 22). El repo fija eso con `.nvmrc` + `engines` en
@@ -55,21 +61,40 @@ pnpm version:check            # tauri.conf.json = package.json = Cargo.toml
   - `src/commands/*.rs` — comandos Tauri. Un command nuevo **debe
     registrarse en `src-tauri/src/lib.rs`** (invoke_handler): si no, el
     `invoke` del frontend falla en runtime y nada lo detecta al compilar.
+    Incluye `module_commands`, `dictado_commands`, helpers de archivos de
+    usuario (`read_user_file`/`write_user_file` para `content://`) y los
+    commands móviles de respaldo (`create_backup_archive`,
+    `validate_backup_archive`) y export (`save_export_copy`,
+    `save_text_file`).
   - `src/core/` — capa de servicio del Core (`docs/core-api.md`):
     `core::api` (funciones puras, sin Tauri) + `core::dto` + `core::module`
     (contrato) + `core::host` (`PluginHost`). Prerequisite de los módulos.
-  - `src/modules/` — módulos compilados (Ruta 1). `solicitudes/` es el primer
-    módulo: feature `module-solicitudes` (default on; `--no-default-features`
-    produce el binario Free sin el módulo, paywall build-time).
+  - `src/modules/` — módulos compilados (Ruta 1). `solicitudes/` (feature
+    `module-solicitudes`) y `dictado/` (feature `module-dictado`; default on
+    en desktop, `--no-default-features` produce el binario Free sin módulos,
+    paywall build-time). En Android el dictado queda fuera estructuralmente:
+    el módulo se gatea con `all(feature = "module-dictado",
+    not(target_os = "android"))` y `tinyasr`/`cpal` son deps solo desktop.
+  - `src/print_plugin.rs` — plugin Tauri `fichio-print` + command
+    `print_html`: en Android registra `PrintPlugin.kt` del proyecto
+    `gen/android` (`PrintManager` + `WebView.createPrintDocumentAdapter`);
+    en desktop devuelve error porque se usa el iframe de `utils/print.ts`.
   - `src/error.rs` — `CommandError { code, params }` y catálogo de `ERR_*`.
   - `tests/fixtures/` — base congelada de la última release; los tests de
     `db::database::compat_tests` la abren con el build actual (compat
     hacia atrás). Regenerar solo a mano: `docs/release.md`.
-  - `src/db/migrations/mod.rs` — catálogo de migraciones.
+  - `src/db/migrations/mod.rs` — catálogo de migraciones (v001 baseline,
+    v002 módulos, v003 auditoría encadenada, v004 `updated_at`/`updated_by`
+    de entidades).
   - `src/export/render.rs` — render del Markdown exportado (puro, sin I/O).
-  - `src/security/` — vault, crypto, seed, backup, data_key, `fs_guard`
-    (permisos 0700/0600), `throttle` (login) y `audit_chain` (cadena de
-    auditoría).
+  - `src/security/` — vault, crypto, seed, backup (carpeta desktop +
+    `.zip` móvil), data_key, `fs_guard` (permisos 0700/0600), `throttle`
+    (login) y `audit_chain` (cadena de auditoría).
+  - `gen/android/` — proyecto Android versionado (package
+    `ar.com.fichio.care`; iconos de Fichio en `res/mipmap-*` y
+    `PrintPlugin.kt` en `java/ar/com/fichio/care/`). Generado con
+    `pnpm tauri android init`; cambios de identifier/productName obligan a
+    revisarlo con cuidado. Ver `docs/mobile-tablet.md`.
 - `profiles/{med,vet}/` — perfiles de producto Med/Vet (un core, dos
   builds). Cada perfil: `entity_schema.json` (**fuente única** del schema
   de entities: filiación del paciente) + `branding.json` (`app_name`).
@@ -95,9 +120,21 @@ pnpm version:check            # tauri.conf.json = package.json = Cargo.toml
   `src/stores/` y hooks compartidos en `src/hooks/`.
   - `src/hooks/useModuleAvailable.ts` — disponibilidad de módulos con
     revalidación en `fichio:modules-changed` y `focus`.
+  - `src/hooks/useDictado.ts` — dictado SOAP (solo desktop); `useAutoLock.ts`
+    y `useVaultLock.ts` — auto-lock y limpieza de sesión.
   - `src/components/ui/Dialog.tsx` — modal compartido: foco contenido,
     `aria-modal`, foco inicial/restaurado, Escape y backdrop.
+  - `src/components/views/AdminModulesPanel.tsx` — activación de módulos por
+    instalación (tab `Módulos` del admin).
+  - `src/components/SolicitudesPanel.tsx` — UI del módulo solicitudes con
+    impresión nativa Android (`printHtmlNative`) y fallback sharesheet.
   - `src/utils/errors.ts` — `formatError()`: código `ERR_*` → texto (i18n-ready).
+  - `src/utils/print.ts` — `printHtml` (iframe desktop), `printHtmlNative`
+    (Android `print_html`), `downloadText` (SAF/`save_text_file`),
+    `shareText`.
+  - `src/utils/platform.ts` — `isMobilePlatform()` (target-aware para
+    fallbacks de UI); `src/utils/backButton.ts` — stack LIFO + listener
+    nativo `onBackButtonPress` en Android.
 - `config/entry_templates/*.json` — labels y orden canónicos de entries.
 
 ## Reglas del proyecto
@@ -120,13 +157,26 @@ pnpm version:check            # tauri.conf.json = package.json = Cargo.toml
   este repo (decidido 2026-11-21). El source de los módulos es visible; el
   paywall es build-time por feature flags, no secreto del código
   (`docs/module-contract.md` §9/§14). Prerequisite: `CoreApi` (`docs/core-api.md`).
-- **Mobile-aware** (futuro tras Fase 4, ver `docs/roadmap.md` §"Futuro: Mobile"):
-  al usar APIs/UI de escritorio, verificar soporte mobile o dejar el
-  fallback explícito. `dialog.message/ask/confirm` y `dialog.open` ✅;
-  `dialog.save` + escritura en filesystem ❌ es desktop-only (Android
-  devuelve `content://`), igual que `revealItemInDir` → fallback sharesheet.
-  `opener.openUrl` ✅. Existe el precedente: `export_history` (Fase 3.9)
-  manda solo `subject_id`, sin diálogo. Updates mobile = tiendas, nunca updater.
+- **Mobile-aware** (APK Android debug validado y congelado; ver
+  `docs/mobile-tablet.md`): al usar APIs/UI de escritorio, verificar soporte
+  mobile o dejar el fallback explícito. `dialog.message/ask/confirm`,
+  `dialog.open`/`dialog.save` y `opener.openUrl` ✅. En Android el picker
+  devuelve `content://`: usar los helpers Rust `read_user_file` /
+  `write_user_file` (vía `tauri-plugin-fs`), no paths de filesystem. Los
+  flujos móviles ya implementados son:
+  - backup/restore en **`.zip`** con `create_backup_archive` /
+    `validate_backup_archive` (`dialog.save`/`dialog.open` + SAF); desktop
+    conserva carpeta `respaldo-fecha/` y también restaura `.zip`;
+  - export `.md`: `save_export_copy` copia a SAF lo ya generado en
+    `exports/`; `MedicoView` muestra “Guardar copia…” en mobile;
+  - solicitudes: `save_text_file` escribe `.md`/`.html` en `content://`;
+    “Imprimir / PDF” usa `print_html` (diálogo nativo Android) y cae a
+    sharesheet si falla;
+  - `revealItemInDir` es **desktop-only** → ocultar/“Guardar copia…” en
+    mobile; `window.print()`/iframe queda solo desktop.
+  Existe el precedente: `export_history` (Fase 3.9) manda solo `subject_id`,
+  sin diálogo. Updates mobile = tiendas, nunca updater. **No agregar features
+  Android nuevas** sin decisión explícita (frente congelado).
 - **Sesión**: el `user_id` nunca se confía en lo que manda el frontend.
   Derivar con `require_session()` / `require_admin()` /
   `require_admin_or_assistant()` / `require_staff()` (definidos en
@@ -285,14 +335,18 @@ pnpm version:check            # tauri.conf.json = package.json = Cargo.toml
   (UI en `EntryForm` + cancelación en auto-lock/logout) y 3 (empaquetado +
   licencias) implementadas** (`modules/dictado/`, `hooks/useDictado.ts`,
   `utils/dictado.ts`, commands/eventos `dictado_*`, feature
-  `module-dictado` default on, `cpal` + modelo ~31 MiB fuera de git salvo
-  `.gitkeep`, `bundle.resources`, `release.yml` Linux+Windows). Solo
-  borrador editable en S/O/A/P, nunca auto-firma.
-- `docs/mobile-tablet.md` — plan APK tablets Android (idea, no implementado):
-  pulido UI tablet, bootstrap Tauri Android + `release.yml`, flujos
-  export/backup/restore móviles (SAF/share), decisión de **excluir el
-  módulo de dictado en Android** (se usa el teclado nativo) y advertencia
-  de instalación standalone hasta sync (Fase 4).
+  `module-dictado` default on solo desktop, `cpal` + modelo ~32 MiB fuera
+  de git salvo `.gitkeep`, `bundle.resources`, `release.yml`
+  Linux+Windows). Solo borrador editable en S/O/A/P, nunca auto-firma; en
+  Android queda excluido por `cfg` (se usa el teclado nativo).
+- `docs/mobile-tablet.md` — plan y estado del APK para tablets Android:
+  Fases 0–3 implementadas y validadas en tablet real (pulido UI + back
+  button, bootstrap Tauri Android + job `android` debug, flujos
+  export/backup/restore SAF, impresión PDF nativa e icono de Fichio),
+  decisión de **excluir el módulo de dictado en Android**, modelo
+  standalone y cómo sumarse a la instalación de la PC cuando exista sync;
+  **frente congelado** (Fase 4: APK release firmado, Vet y publicación
+  pendientes).
 - `docs/cumplimientos.md` — marco legal (Ley 26.529, Argentina): qué
   garantiza el sistema, qué queda a cargo del profesional; no es
   asesoramiento legal, revisión anual.

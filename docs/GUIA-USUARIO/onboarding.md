@@ -73,7 +73,8 @@ Estados que el flujo deja atrás:
 > propio admin. Tiempo esperado: **~10 minutos**.
 
 1. **Instalá** la app (desktop; el update se instala encima — ver
-   `docs/release.md`). Abrila: te recibe "🌱 Crear Primer Administrador".
+   `docs/release.md`; para tablet Android hay APK debug standalone — ver
+   `docs/mobile-tablet.md`). Abrila: te recibe "🌱 Crear Primer Administrador".
 2. **Creá tu cuenta** (Paso 1): usuario + contraseña (mínimo 8). Esta
    contraseña abre tus datos todos los días — elegí una que puedas
    recordar pero que nadie más conozca. *No es la frase de emergencia.*

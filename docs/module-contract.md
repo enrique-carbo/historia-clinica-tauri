@@ -305,8 +305,9 @@ async fn module_execute(
 ### 6.6 Estado en la DB
 
 Migración de activación de módulos — **v002** (implementada 2026-11-22).
-`v001` era el baseline; las migraciones son append-only, así que sync M1
-pasa a **v003** (antes el diseño de fase 4 lo anotaba como v002):
+`v001` era el baseline; `v003` es la auditoría encadenada y `v004` la
+metadata de `entities`. Las migraciones son append-only, así que sync M1
+pasa a **v005** (el diseño de fase 4 originalmente lo anotaba como v002/v003):
 
 ```sql
 CREATE TABLE modules (

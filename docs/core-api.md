@@ -53,10 +53,10 @@ no importa `tauri`.
   `get_data_key` ni en los 38 commands. `lib.rs` expone `pub mod core;`.
 - **Dos movimientos con re-export** (call sites intactos): `record_audit` pasó
   a `core::api` y `License` a `core::dto`; `commands` los re-exporta.
-- `InProcessModuleContext` (cuando se conecte `PluginHost`) guarda el actor de
-  la sesión ya resuelto por `require_session()` y adquiere `&Connection` /
-  `Zeroizing<[u8; 32]>` por llamada (nunca cachea la `DataKey`, para que
-  `lock_vault` surta efecto inmediato).
+- `InProcessModuleContext` (implementado en `commands/module_commands.rs`)
+  guarda el actor de la sesión ya resuelto por `require_session()` y
+  adquiere `&Connection` / `Zeroizing<[u8; 32]>` por llamada (nunca cachea
+  la `DataKey`, para que `lock_vault` surta efecto inmediato).
 
 ## 3. Superficie v1 (`core::api`)
 
@@ -143,8 +143,9 @@ con `ProfessionalProfile` y `ExportProfessional`.
   - `fetch_professional` con múltiples matrículas y profesión.
   - `audit` anti-PHI en todas las variantes de `AuditEvent`.
 - Los tests previos de Rust y los 38 commands quedan intactos.
-- Baseline actualizado a **256 tests** en `AGENTS.md` y `README.md`;
-  `cargo clippy --all-targets` sigue en **3 warnings**. No correr `cargo fmt`.
+- Los baselines vigentes viven en `AGENTS.md` §Verificación (hoy **271
+  tests Rust** y **187 frontend**; `cargo clippy --all-targets -- -D
+  warnings` en **0 warnings**). No correr `cargo fmt`.
 
 ## 7. Cortes
 
@@ -160,8 +161,10 @@ con `ProfessionalProfile` y `ExportProfessional`.
    `migrate()`, templates CRUD, `solicitud.create/list/get` y render Markdown.
    Feature `module-solicitudes` (default on; `--no-default-features` = Free).
 6. ✅ Solicitudes: render HTML imprimible + UI (`SolicitudesPanel`) con
-   templates, alta, vista previa, imprimir/guardar PDF (diálogo del sistema)
-   y descarga `.md`/`.html`; `navigator.share` como fallback mobile.
+   templates, alta, vista previa, imprimir/guardar PDF (diálogo del sistema
+   en desktop; `PrintPlugin.kt` + `print_html` nativo en Android) y descarga
+   `.md`/`.html` (`save_text_file`, con SAF en `content://`);
+   `navigator.share` como fallback mobile.
 
 **Decisión tomada** (`docs/module-contract.md` §14): **monorepo público** —
 `core/` y los crates de módulo viven en el mismo repo (ya público). El paywall

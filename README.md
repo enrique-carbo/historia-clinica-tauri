@@ -2,7 +2,7 @@
 
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](./LICENSE)
 
-Aplicación de escritorio nativa orientada a la gestión de historias clínicas y telemedicina asíncrona con un enfoque **Local-First** y arquitectura de seguridad **Zero-Knowledge Parcial** (Cifrado de Extremo a Extremo).
+Aplicación nativa orientada a la gestión de historias clínicas y telemedicina asíncrona con un enfoque **Local-First** y arquitectura de seguridad **Zero-Knowledge Parcial** (Cifrado de Extremo a Extremo). El producto principal es de escritorio (Linux/Windows, Med/Vet); hay además un APK Android debug para tablets (standalone, sin sync todavía) validado en tablet real y congelado hasta Fase 4 — ver [`docs/mobile-tablet.md`](./docs/mobile-tablet.md).
 
 El sistema garantiza la máxima privacidad procesando y cifrando toda la información médica sensible directamente en la RAM del hardware local antes de persistirla en el disco o sincronizarla. El servidor remoto actuará en el futuro únicamente como un "tubo ciego" que almacena texto cifrado, sin capacidad de leer la información.
 
@@ -12,14 +12,15 @@ La arquitectura está dividida de forma estricta en dos capas de alto rendimient
 
 ### Backend Nativo (Core - Rust)
 - **Rust**: Motor principal encargado de la criptografía, seguridad y acceso a datos.
-- **Tauri v2**: Puente IPC multiplataforma de consumo ultra-bajo (plugins: `opener` para revelar archivos, `dialog` para elegir carpetas de respaldo).
+- **Tauri v2**: Puente IPC multiplataforma de consumo ultra-bajo (plugins: `opener` para revelar archivos, `dialog` para elegir carpetas/archivos de respaldo, `fs` para acceso a `content://` de Android). En Android se suma un plugin nativo propio (`print_plugin.rs` + `PrintPlugin.kt`) para la impresión/PDF.
 - **SQLite (`rusqlite`)**: Base de datos relacional embebida (acceso directo sin plugins de Tauri para mantener el patrón `with_conn`), garantizando autonomía total offline.
 - **AES-GCM-256**: Cifrado autenticado para texto médico (entries, nombres, perfil) y para envolver la DataKey en disco.
 - **Ed25519 (Dalek)**: Firma digital asimétrica para garantizar el No-Repudio y validez legal de las notas médicas.
 - **SHA-256**: Hashing determinista para Índices Ciegos, huellas digitales de documentos y hash del export.
 - **Argon2id**: Hashing de contraseñas y derivación de claves (KDF) — incluye el envoltorio de la DataKey y la derivación de la Seed Phrase (master wrap).
 - **Seed Phrase**: Frase mnemotécnica de 6 palabras en papel para bootstrap y recovery de la DataKey — y para el **break-glass** de recuperación de la contraseña del administrador (auditado). No se persiste en disco.
-- **Respaldos locales**: carpeta `respaldo-{timestamp}/` con `manifest.json` firmado (SHA-256 por archivo + firma Ed25519 del admin); todo el contenido ya va cifrado en reposo.
+- **Dictado on-device (desktop)**: módulo opcional con `tinyasr` en español; el audio vive solo en RAM y el modelo (~32 MiB) viaja en el instalador. Excluido estructuralmente en Android (se usa el teclado nativo).
+- **Respaldos locales**: en desktop, carpeta `respaldo-{timestamp}/` con `manifest.json` firmado (SHA-256 por archivo + firma Ed25519 del admin); en Android, un único `.zip` con el mismo contenido y manifest, elegido vía SAF (`dialog.save`/`dialog.open` + `tauri-plugin-fs`). Todo el contenido ya va cifrado en reposo.
 
 ### Frontend (UI)
 - **React 19 + TypeScript (Strict)**: Interfaz declarativa con tipado extremo a extremo (los structs de Rust se espejan en TS).
@@ -34,24 +35,31 @@ La arquitectura está dividida de forma estricta en dos capas de alto rendimient
 
 ```text
 src-tauri/src/
- ├── main.rs / lib.rs      # Entry + orquestador Tauri (estados: DbState, CryptoState, SigningState, DataKey)
+ ├── main.rs / lib.rs      # Entry + orquestador Tauri (estados: DbState, CryptoState, SigningState, DataKey; plugins y commands)
  ├── types.rs              # Contenedores de estado seguro (Mutex<Option<T>>)
- ├── security/             # auth (Argon2id), crypto (AES-GCM/Ed25519/blind index), data_key (wrap), seed (mnemonic), vault, backup
+ ├── core/                 # capa de servicio: api (puro), dto, module (Module/ModuleContext), host (PluginHost)
+ ├── modules/              # módulos por feature: solicitudes/ y dictado/ (dictado solo desktop, cfg not(android))
+ ├── security/             # auth (Argon2id), crypto (AES-GCM/Ed25519/blind index), data_key (wrap), seed (mnemonic), vault, backup, fs_guard, throttle, audit_chain
  ├── db/                   # config_schema (schema embebido), database (WAL), migrations/ (append-only, PRAGMA user_version)
  ├── export/render.rs      # Snapshot tipado + render puro a Markdown
- └── commands/             # admin, auth, backup, entity, entry, export, professional_profile, seed (aduana IPC)
+ ├── print_plugin.rs       # plugin/command print_html (impresión nativa Android; desktop usa iframe)
+ └── commands/             # admin, auth, backup, entity, entry, export, module, dictado, professional_profile, seed (aduana IPC)
 ```
+
+En Android el proyecto generado y versionado vive en `src-tauri/gen/android/` (package `ar.com.fichio.care`, iconos de Fichio y `PrintPlugin.kt`); el job `android` de `release.yml` produce el APK debug arm64.
 
 ### Frontend UI (React)
 
 ```text
 src/
- ├── stores/               # Zustand: auth, entity, entry, navigation, seed, patient
+ ├── stores/               # Zustand: auth, entity, entry, navigation, seed, patient, backup, auto-lock, theme
+ ├── hooks/                # useModuleAvailable, useDictado, useAutoLock, useVaultLock
  ├── components/
- │   ├── ui/               # Design System atómico (Button, Card, Drawer…)
+ │   ├── ui/               # Design System atómico (Button, Card, Drawer, Dialog…)
  │   ├── layouts/          # DashboardLayout (logout seguro + seed)
- │   └── views/            # AdminView (Usuarios/Admisión/Auditoría/Seed/Respaldos), MedicoView (Perfil/Paciente/EHR/Entries+export), PacienteView
- └── (raíz)                # PatientEhrView, Entity, EntryTimeline/Card/Form, SeedPhraseSetup, AuthBox
+ │   └── views/            # AdminView (Usuarios/Admisión/Auditoría/Seed/Respaldos/Módulos), MedicoView (Perfil/Paciente/EHR/Solicitudes/Entries+export), PacienteView
+ ├── utils/                # errors, schema, modules, print, platform, backButton, dictado, dateUtils, backupReminder
+ └── (raíz)                # PatientEhrView, Entity, EntryTimeline/Card/Form, SolicitudesPanel, SeedPhraseSetup, AuthBox
 ```
 
 > 🎨 Las reglas visuales del frontend (tokens de color, tipografía, radios, estados interactivos, semántica de color y estrategia de temas claro/oscuro) están definidas en **[DESIGN.md](./DESIGN.md)**.
@@ -130,14 +138,15 @@ MedicoView (tab Entries) ─ "Exportar .md"
             export_emitted (solo metadata: subject_id, entries, sha256 —
             sin filename: correlación con el archivo por hash del contenido)
          → { path, filename, entries_count, sha256 } → banner "✓ firmado ·
-           Revelar en carpeta"
+           Revelar en carpeta" (desktop) / "Guardar copia…" (mobile:
+           save_export_copy copia el .md de exports/ al destino SAF elegido)
 ```
 
 ### Decisiones de diseño
 
 | Aspecto | Decisión | Razón |
 |---|---|---|
-| Destino | Carpeta fija `exports/` de la app | Sin diálogos en el flujo de export — compatible con el futuro build mobile (`plugin-dialog` se usa solo en Respaldos) |
+| Destino | Carpeta fija `exports/` de la app; en mobile, botón **“Guardar copia…”** copia el `.md` al destino elegido con SAF (`dialog.save` + `save_export_copy`) | El flujo de export no abre diálogos; en desktop "Revelar en carpeta" muestra el archivo, en Android se guarda donde el usuario elija (`content://`) |
 | Nombre de archivo | `HistoriaClinica_Apellido_Nombre_YYYY-MM-DD_HHMMSS.md` (sanitizado, único por timestamp) | Sin conflictos de sobrescritura ni diálogos |
 | Campos por categoría | Labels canónicos de `config/entry_templates/*.json` (orden y nombre) | El `.md` es espejo del formulario clínico |
 | Orden | Cronológico ascendente | Lectura continua de la evolución |
@@ -146,7 +155,7 @@ MedicoView (tab Entries) ─ "Exportar .md"
 | Integridad | SHA-256 del contenido en el footer + aviso de confidencialidad | Permite detectar alteraciones del archivo exportado |
 | "Revelar en carpeta" | `revealItemInDir` de `@tauri-apps/plugin-opener` | Ya instalado y concedido vía `opener:default` (sin cambios de capability) |
 
-El único command registrado es `export_history` (en `lib.rs`), la lógica vive en `commands/export_commands.rs` y el render puro en `export/render.rs` (sin estado, sin I/O → 7 tests unitarios directos). Los `Export*` no llevan serde: al no cruzar IPC, el compilador hace cumplir que el snapshot queda en Rust.
+El command de export es `export_history` (en `lib.rs`); su compañero mobile `save_export_copy` copia el `.md` ya generado a un destino SAF (mismo `commands/export_commands.rs`, que también expone `save_text_file` para descargas de módulos). El render puro vive en `export/render.rs` (sin estado, sin I/O → 7 tests unitarios directos). Los `Export*` no llevan serde: al no cruzar IPC, el compilador hace cumplir que el snapshot queda en Rust.
 
 ## 🧪 Tests Automatizados
 
@@ -194,10 +203,10 @@ unificado es "notificar + abrir enlace". Ver `docs/release.md`.
 Detalle histórico y checklists por fase: **[docs/roadmap.md](./docs/roadmap.md)**.
 
 - ✅ **Fases 1–3.11** — Core local completo: vault, cifrado por capas, Entity-Entry firmado (append-only), roles + auditoría, respaldos firmados, migraciones append-only, export `.md` firmado.
-- 🟧 **Fase 4** (próximo): infraestructura y sync híbrida (VPS + PocketBase + outbox `sync_queue`) — `docs/fase4-diseno-sync.md`.
-- 🟥 **Fase 5**: módulos sobre un `CoreApi` angosto (`docs/core-api.md`, sin tocar los commands): primero **solicitudes de estudios complementarios** (`docs/MODULES/module-solicitudes-v1.md`), después teleconsulta (`docs/MODULES/plugin-teleconsulta-v1.md`); contrato en `docs/module-contract.md`, monorepo público.
+- 🟧 **Fase 4** (próximo): infraestructura y sync híbrida (VPS + PocketBase + outbox `sync_queue`) — `docs/fase4-diseno-sync.md`; M1 (migración v005 + outbox) todavía pendiente.
+- 🟩 **Fase 5 (parcial)**: infraestructura de módulos (`CoreApi`, `PluginHost`, `module_execute`, migración v002) + módulos **solicitudes de estudios complementarios** (`docs/MODULES/module-solicitudes-v1.md`) y **dictado por voz on-device** (`docs/MODULES/module-dictado-v1.md`, solo desktop) implementados y activables por instalación; contrato en `docs/module-contract.md`, monorepo público. **Teleconsulta** (diseño v5 en `docs/MODULES/plugin-teleconsulta-v1.md`) sigue pendiente.
 - ⬜ **Fase 6**: interoperabilidad (export FHIR — futuro).
-- 📱 **Mobile**: solo tras la Fase 4 (sync es el prerequisito); un core, N targets; updates vía tiendas — `docs/roadmap.md` §"Futuro: Mobile". Plan de APK para tablets Android (sin dictado propio: usa el teclado nativo) en [`docs/mobile-tablet.md`](./docs/mobile-tablet.md).
+- 📱 **Mobile**: un core, N targets; updates vía tiendas — `docs/roadmap.md` §"Futuro: Mobile". Hay un **APK Android debug para tablets** validado en tablet real (Fases 1–3: pulido UI/back button, SAF para backup/restore/export, impresión PDF nativa, icono de Fichio, sin dictado propio) y **congelado** por ahora; la release firmada, Vet y la sync (Fase 4) quedan pendientes — [`docs/mobile-tablet.md`](./docs/mobile-tablet.md).
 
 ## 🚀 Comandos Útiles de Desarrollo
 
