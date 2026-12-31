@@ -226,6 +226,11 @@ jobs:
           java-version: "17"
 
       - uses: android-actions/setup-android@v3
+        with:
+          # El default del action es "tools platform-tools"; el paquete
+          # legacy `tools` ya no existe en cmdline-tools actuales y hace
+          # fallar el setup. Instalamos platform/build-tools/NDK abajo.
+          packages: "platform-tools"
 
       - name: Instalar SDK platform y NDK
         run: |
